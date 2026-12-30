@@ -165,11 +165,11 @@ export const INITIAL_SCHEDULE_DAYS: ScheduleDay[] = [
 ];
 
 export const DECLARATION_INTRO = {
-  title: '自证预言 · 晨读与背诵模块',
+  title: '特种兵宣言 · 晨读与背诵模块',
   en: 'Self-fulfilling prophecy',
   summary: '人会不自觉地按自己深信的信念去行动，最终让信念变成现实。',
-  core: '你相信什么，就能成就什么！',
-  note: '可在 src/config/squad.config.ts 的 DECLARATION_LINES 中随时替换为 1连5排 正式宣言文本。',
+  core: '用一年的艰苦训练，换十年的勇往无前！',
+  note: '1连5排正式特种兵宣言：支持全文晨读、三档挖空背诵与视频提词器录制。',
 };
 
 export interface DeclarationLine {
@@ -180,12 +180,22 @@ export interface DeclarationLine {
 }
 
 export const DECLARATION_LINES: DeclarationLine[] = [
-  { id: 1, text: '从今天起，我决定重新掌控自己的注意力与时间节奏。', blanks: ['注意力', '时间节奏'] },
-  { id: 2, text: '把复杂的事情简单做，把简单的事情重复做，把重复的事情用心做。', blanks: ['简单做', '重复做', '用心做'], emphasis: true },
-  { id: 3, text: '先跑通，再打磨；出勤大于进度，完成大于完美。', blanks: ['先跑通', '完成大于完美'] },
-  { id: 4, text: '面对卡点不逃避，主动复盘、主动求助、主动给战友正向反馈。', blanks: ['主动复盘', '正向反馈'] },
-  { id: 5, text: '用一年的刻意练习，换取看得见的真实复利与底气。', blanks: ['刻意练习', '真实复利'], emphasis: true },
-  { id: 6, text: '1连5排携手，一个都不掉队，用一年艰苦训练，换十年勇往无前！', blanks: ['一个都不掉队', '用一年艰苦训练', '换十年勇往无前'], emphasis: true },
+  { id: 1, text: '从今天起，我决定——重新规划我的未来！', blanks: ['重新规划', '我的未来'] },
+  { id: 2, text: '从今天起，我选择——精心塑造我的价值！', blanks: ['精心塑造', '我的价值'] },
+  { id: 3, text: '从今天起，我必须——高度珍惜我的时间！', blanks: ['高度珍惜', '我的时间'] },
+  { id: 4, text: '因为，我要疯狂掠夺一切美好的东西：', blanks: ['疯狂掠夺', '美好的东西'] },
+  { id: 5, text: '能力、事业、财富、声誉、健康、胆识、认知、爱情，等等等等。', blanks: ['能力、事业、财富', '胆识、认知'] },
+  { id: 6, text: '我毫不避讳我的野心，我就是要赢！', blanks: ['毫不避讳', '我就是要赢'], emphasis: true },
+  { id: 7, text: '当然，我知道这一切不会从天而降，所以，在未来的一年里，我将不断学习，持续精进，不惜一切代价投资自己。', blanks: ['不断学习', '持续精进', '投资自己'] },
+  { id: 8, text: '用一年的艰苦训练，换十年的勇往无前！', blanks: ['一年的艰苦训练', '十年的勇往无前'], emphasis: true },
+  { id: 9, text: '我坚信，当我做到这一切，我将不可阻挡！', blanks: ['不可阻挡'], emphasis: true },
+  { id: 10, text: '在这个过程中，我庄重承诺：', blanks: ['庄重承诺'] },
+  { id: 11, text: '没有谁的言语，可以让我动摇。', blanks: ['谁的言语', '动摇'] },
+  { id: 12, text: '没有哪种情绪，可以困住我心。', blanks: ['哪种情绪', '困住我心'] },
+  { id: 13, text: '没有什么关系，可以替我做主。', blanks: ['什么关系', '替我做主'] },
+  { id: 14, text: '没有什么困难，可以把我打倒。', blanks: ['什么困难', '把我打倒'] },
+  { id: 15, text: '过去的我，谢谢你，再见！', blanks: ['过去的我', '再见'], emphasis: true },
+  { id: 16, text: '从今天起，我将成为一名，铁打的特种兵！', blanks: ['铁打的特种兵'], emphasis: true },
 ];
 
 /**
