@@ -236,7 +236,7 @@ export const TodayView: React.FC<{ onOpenRules?: () => void }> = ({ onOpenRules 
       `打卡状态：出勤${myCheckin.attended ? '✅' : '⬜'}｜作业(${dayPlan?.homework || '特种兵日记'})${myCheckin.homework_done ? '✅' : '⬜'}｜宣言晨读${myCheckin.declaration_done ? '✅' : '⬜'}｜今日专注 ${myCheckin.focus_minutes} 分钟`,
       `今日复盘与心得：`,
       note,
-      `—— 行动拿下大结果！`,
+      `—— ${SQUAD_INFO.fullName}！`,
     ].join('\n');
   }, [currentMember, myCheckin, selectedDate, dayPlan]);
 

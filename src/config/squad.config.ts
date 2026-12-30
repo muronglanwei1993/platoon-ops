@@ -16,7 +16,7 @@ export const SQUAD_INFO = {
   campName: '特种兵训练营',
   unit: '1连5排',
   className: '一连五排作战台',
-  fullName: '行动拿下大结果',
+  fullName: '用一年艰苦训练，换十年勇往无前',
   instructor: '团子',
   commander: '主讲导师',
   chiefCommander: '总督导',
@@ -185,7 +185,7 @@ export const DECLARATION_LINES: DeclarationLine[] = [
   { id: 3, text: '先跑通，再打磨；出勤大于进度，完成大于完美。', blanks: ['先跑通', '完成大于完美'] },
   { id: 4, text: '面对卡点不逃避，主动复盘、主动求助、主动给战友正向反馈。', blanks: ['主动复盘', '正向反馈'] },
   { id: 5, text: '用一年的刻意练习，换取看得见的真实复利与底气。', blanks: ['刻意练习', '真实复利'], emphasis: true },
-  { id: 6, text: '1连5排携手，一个都不掉队，用行动拿下大结果！', blanks: ['一个都不掉队', '行动拿下大结果'], emphasis: true },
+  { id: 6, text: '1连5排携手，一个都不掉队，用一年艰苦训练，换十年勇往无前！', blanks: ['一个都不掉队', '用一年艰苦训练', '换十年勇往无前'], emphasis: true },
 ];
 
 /**
