@@ -15,3 +15,6 @@ dist/
 Thumbs.db
 *.log
 *.local
+
+# Local private member keys & production SQL (never commit)
+private_deploy/

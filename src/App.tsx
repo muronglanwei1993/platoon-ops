@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   BarChart3,
   BookMarked,
+  BookOpenCheck,
   CalendarDays,
   Cloud,
   CloudOff,
@@ -15,7 +16,7 @@ import {
   UserCog,
 } from 'lucide-react';
 import { CampProvider, useCamp } from './lib/store';
-import { SQUAD_INFO } from './data/campData';
+import { getSquadLabel, PLATOON_SQUADS, SQUAD_INFO } from './data/campData';
 import { SKIN_MAP } from './data/skins';
 import { LoginModal } from './components/LoginModal';
 import { WelcomeSplash } from './components/WelcomeSplash';
@@ -23,6 +24,7 @@ import { CloudSettingsModal } from './components/CloudSettingsModal';
 import { ProfileModal } from './components/ProfileModal';
 import { ThemeStudioModal } from './components/ThemeStudioModal';
 import { InstallAppModal, type BeforeInstallPromptEvent } from './components/InstallAppModal';
+import { RulesNoticeModal } from './components/RulesNoticeModal';
 import { MemberAvatar } from './components/MemberAvatar';
 import { TodayView } from './views/TodayView';
 import { CalendarView } from './views/CalendarView';
@@ -50,6 +52,9 @@ const Shell: React.FC = () => {
     skin,
     currentMember,
     members,
+    isInstructor,
+    activeSquadScope,
+    setActiveSquadScope,
     welcomePending,
     dismissWelcome,
     logout,
@@ -61,6 +66,13 @@ const Shell: React.FC = () => {
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [themeModalOpen, setThemeModalOpen] = useState(false);
   const [installModalOpen, setInstallModalOpen] = useState(false);
+  const [rulesModalOpen, setRulesModalOpen] = useState(false);
+
+  const navItems = NAV_ITEMS.map((item) =>
+    item.id === 'monitor' && isInstructor
+      ? { ...item, label: '教官总台', short: '教官' }
+      : item
+  );
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isStandalone, setIsStandalone] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -117,7 +129,7 @@ const Shell: React.FC = () => {
               <img src={SQUAD_INFO.logoPath} alt={SQUAD_INFO.className} className="w-10 h-10 object-contain" />
             </button>
             <nav className="flex flex-col items-center gap-1.5 w-full">
-              {NAV_ITEMS.map((item) => {
+              {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
                 return (
@@ -206,7 +218,7 @@ const Shell: React.FC = () => {
             </div>
 
             <nav className="space-y-1.5">
-              {NAV_ITEMS.map((item) => {
+              {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
                 return (
@@ -326,7 +338,7 @@ const Shell: React.FC = () => {
               className="flex items-center gap-1 p-1 rounded-2xl border"
               style={{ background: 'var(--bg-surface-3)', borderColor: 'var(--border-subtle)' }}
             >
-              {NAV_ITEMS.map((item) => {
+              {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
                 return (
@@ -421,7 +433,7 @@ const Shell: React.FC = () => {
           <MemberAvatar member={currentMember} size="md" />
           <div className="min-w-0">
             <div className="text-sm font-black gold-gradient-text leading-tight font-skin-heading truncate">
-              {SQUAD_INFO.className} · 作战台
+              {SQUAD_INFO.className}
             </div>
             <div className="text-[10px] flex items-center gap-1 truncate" style={{ color: 'var(--text-muted)' }}>
               <span className="truncate">
@@ -481,8 +493,72 @@ const Shell: React.FC = () => {
           layout === 'sidebar' ? 'lg:pl-64' : layout === 'rail' ? 'lg:pl-[76px]' : ''
         }`}
       >
-        <div className="max-w-7xl mx-auto p-3.5 sm:p-6 lg:p-8">
-          {activeTab === 'today' && <TodayView />}
+        <div className="max-w-7xl mx-auto p-3.5 sm:p-6 lg:p-8 space-y-4">
+          {/* Platoon / Class Scope Bar */}
+          <div
+            className="rounded-2xl px-3.5 py-2.5 border flex flex-wrap items-center justify-between gap-2.5"
+            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+          >
+            <div className="flex items-center gap-2 min-w-0 flex-wrap">
+              <span
+                className="px-2 py-0.5 rounded-lg text-[11px] font-black shrink-0"
+                style={{ background: 'var(--gold-bg)', color: 'var(--gold-hi)' }}
+              >
+                {SQUAD_INFO.unit}
+              </span>
+              {isInstructor ? (
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                  <button
+                    onClick={() => setActiveSquadScope('all')}
+                    className="px-2.5 py-1 rounded-lg text-xs font-extrabold border whitespace-nowrap transition-all"
+                    style={{
+                      background: activeSquadScope === 'all' ? 'var(--gold-bg)' : 'var(--bg-surface-3)',
+                      borderColor: activeSquadScope === 'all' ? 'var(--gold)' : 'var(--border-subtle)',
+                      color: activeSquadScope === 'all' ? 'var(--gold-hi)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    全排 7 班
+                  </button>
+                  {PLATOON_SQUADS.map((sq) => {
+                    const active = activeSquadScope === sq.id;
+                    return (
+                      <button
+                        key={sq.id}
+                        onClick={() => setActiveSquadScope(sq.id)}
+                        className="px-2.5 py-1 rounded-lg text-xs font-bold border whitespace-nowrap transition-all"
+                        style={{
+                          background: active ? 'var(--gold-bg)' : 'transparent',
+                          borderColor: active ? 'var(--gold)' : 'var(--border-subtle)',
+                          color: active ? 'var(--gold-hi)' : 'var(--text-muted)',
+                        }}
+                      >
+                        {sq.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <span className="text-xs font-extrabold" style={{ color: 'var(--text-primary)' }}>
+                  {getSquadLabel(currentMember.squad_id)}
+                </span>
+              )}
+            </div>
+
+            <button
+              onClick={() => setRulesModalOpen(true)}
+              className="px-3 py-1 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 shrink-0 hover:opacity-90"
+              style={{
+                background: 'var(--gold-bg)',
+                borderColor: 'var(--border-strong)',
+                color: 'var(--gold-hi)',
+              }}
+            >
+              <BookOpenCheck className="w-3.5 h-3.5" />
+              <span>排规与作业标准</span>
+            </button>
+          </div>
+
+          {activeTab === 'today' && <TodayView onOpenRules={() => setRulesModalOpen(true)} />}
           {activeTab === 'calendar' && <CalendarView />}
           {activeTab === 'pomodoro' && <PomodoroView />}
           {activeTab === 'declaration' && <DeclarationView />}
@@ -505,7 +581,7 @@ const Shell: React.FC = () => {
             : { background: 'var(--bg-glass)', borderColor: 'var(--border-subtle)' }
         }
       >
-        {NAV_ITEMS.map((item) => {
+        {navItems.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
           const bentoColor = active ? '#F5DA95' : 'rgba(255,255,255,0.58)';
@@ -531,6 +607,11 @@ const Shell: React.FC = () => {
       <CloudSettingsModal open={cloudModalOpen} onClose={() => setCloudModalOpen(false)} />
       <ProfileModal open={profileModalOpen} onClose={() => setProfileModalOpen(false)} />
       <ThemeStudioModal open={themeModalOpen} onClose={() => setThemeModalOpen(false)} />
+      <RulesNoticeModal
+        open={rulesModalOpen}
+        onClose={() => setRulesModalOpen(false)}
+        onGoManage={() => setActiveTab('monitor')}
+      />
       <InstallAppModal
         open={installModalOpen}
         onClose={() => setInstallModalOpen(false)}

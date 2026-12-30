@@ -1,12 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Award,
+  BookOpenCheck,
+  CalendarDays,
   Check,
   CheckSquare,
   Copy,
   Eye,
   EyeOff,
   KeyRound,
+  LayoutGrid,
   Link2,
   Lock,
   Megaphone,
@@ -15,24 +19,34 @@ import {
   Square,
 } from 'lucide-react';
 import { generateRandomAccessKey, useCamp } from '../lib/store';
-import { SQUAD_INFO } from '../data/campData';
+import { getSquadLabel, PLATOON_SQUADS, SQUAD_INFO } from '../data/campData';
 import { MemberAvatar } from '../components/MemberAvatar';
+import { InstructorReviewPanel } from '../components/InstructorReviewPanel';
+import { InstructorNoticePanel } from '../components/InstructorNoticePanel';
+import { AttendanceMatrixPanel } from '../components/AttendanceMatrixPanel';
 
 export const MonitorView: React.FC = () => {
   const {
+    allMembers,
     members,
     scheduleDays,
     selectedDate,
     getCheckin,
     upsertCheckin,
+    allCheckins,
     checkins,
+    allHomeworkReviews,
     currentMember,
+    isInstructor,
     isCadre,
+    activeSquadScope,
+    setActiveSquadScope,
     cloudStatus,
     listAllMemberKeys,
     updateMemberKey,
   } = useCamp();
 
+  const [subTab, setSubTab] = useState<'overview' | 'matrix' | 'reviews' | 'notices' | 'keys'>('overview');
   const [copiedId, setCopiedId] = useState<string>('');
   const [memberKeys, setMemberKeys] = useState<Record<string, string>>({});
   const [loadingKeys, setLoadingKeys] = useState<boolean>(false);
@@ -212,24 +226,48 @@ export const MonitorView: React.FC = () => {
     setTimeout(() => setCopiedId(''), 2200);
   };
 
+  const platoonSquadStats = useMemo(() => {
+    return PLATOON_SQUADS.map((sq) => {
+      const sqMembers = allMembers.filter((m) => m.role !== 'instructor' && m.squad_id === sq.id);
+      const attended = sqMembers.filter((m) =>
+        allCheckins.some((c) => c.member_id === m.id && c.date_key === selectedDate && c.attended)
+      ).length;
+      const hwDone = sqMembers.filter((m) =>
+        allCheckins.some((c) => c.member_id === m.id && c.date_key === selectedDate && c.homework_done)
+      ).length;
+      const reviewed = sqMembers.filter((m) =>
+        allHomeworkReviews.some((r) => r.member_id === m.id && r.date_key === selectedDate)
+      ).length;
+      return { squad: sq, total: sqMembers.length, attended, hwDone, reviewed };
+    });
+  }, [allMembers, allCheckins, allHomeworkReviews, selectedDate]);
+
   return (
     <div className="space-y-5">
       {/* Header Banner */}
       <div className="card-luxury p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5">
         <div className="min-w-0">
           <div className="text-[11px] font-bold tracking-[0.18em] mb-1" style={{ color: 'var(--gold)' }}>
-            COMMAND CONSOLE · 双岗护航系统
+            {isInstructor ? 'PLATOON COMMAND · 1连5排教官总控台' : 'COMMAND CONSOLE · 本班督导系统'}
           </div>
           <h2 className="text-lg sm:text-xl font-black flex items-center gap-2 flex-wrap font-skin-heading">
             <ShieldCheck className="w-5 h-5 shrink-0" style={{ color: 'var(--gold)' }} />
-            <span>班长 &amp; 副班长督导面板</span>
+            <span>
+              {isInstructor
+                ? `${SQUAD_INFO.unit} · ${SQUAD_INFO.instructor}教官总控台`
+                : `${getSquadLabel(activeSquadScope)} · 班长督导面板`}
+            </span>
             <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-lg" style={{ background: 'var(--gold-bg)', color: 'var(--gold-hi)' }}>
               {selectedDate}
             </span>
           </h2>
           <p className="text-xs mt-1.5 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
             当前登录：{currentMember?.name}（{currentMember?.role_label}）·{' '}
-            {isCadre ? '已开启完整带班代勾与全班预警权限' : `当前为体验预览模式，班长 ${monitorName} 与副班长 ${deputyName} 可实时协同`}
+            {isInstructor
+              ? '拥有全排 7 班总览、作业点评、发布排规通知与全排密钥管理权限'
+              : isCadre
+              ? `已开启 ${getSquadLabel(activeSquadScope)} 完整带班代勾、催交话术与本班密钥权限`
+              : `当前为本班预览模式，班长 ${monitorName} 与副班长 ${deputyName} 可实时协同`}
           </p>
         </div>
 
@@ -249,7 +287,114 @@ export const MonitorView: React.FC = () => {
         </div>
       </div>
 
-      {/* 11-Member Radar Matrix (Mobile Native Cards + Desktop Precision Table) */}
+      {/* Sub-Navigation Tabs (Instructor gets 5 tabs; Class Cadres get 2 tabs including Monthly Matrix) */}
+      {(isInstructor || isCadre) && (
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+          {(isInstructor
+            ? ([
+                { id: 'overview', label: '全排7班总览 & 雷达', icon: LayoutGrid },
+                { id: 'matrix', label: `月度出勤矩阵 (${members.length}人)`, icon: CalendarDays },
+                { id: 'reviews', label: '作业点评（方案B）', icon: Award },
+                { id: 'notices', label: '排规与通知管理', icon: BookOpenCheck },
+                { id: 'keys', label: '全排密钥库', icon: KeyRound },
+              ] as const)
+            : ([
+                { id: 'overview', label: '本班每日雷达 & 密钥', icon: LayoutGrid },
+                { id: 'matrix', label: `本班月度矩阵 & 24h备案`, icon: CalendarDays },
+              ] as const)
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const active = subTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setSubTab(tab.id)}
+                className="px-3.5 py-2 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap transition-all"
+                style={{
+                  background: active ? 'var(--gold-bg)' : 'var(--bg-surface)',
+                  borderColor: active ? 'var(--gold)' : 'var(--border-subtle)',
+                  color: active ? 'var(--gold-hi)' : 'var(--text-secondary)',
+                }}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Sub-Tab: Monthly 74-Member Attendance Matrix & 365-Day Heatmap */}
+      {subTab === 'matrix' && <AttendanceMatrixPanel />}
+
+      {/* Instructor Sub-Tab: Homework Reviews (Plan B) */}
+      {isInstructor && subTab === 'reviews' && <InstructorReviewPanel />}
+
+      {/* Instructor Sub-Tab: Rules & Notices Management */}
+      {isInstructor && subTab === 'notices' && <InstructorNoticePanel />}
+
+      {/* Instructor 7-Squad Comparison Matrix (shown on overview) */}
+      {isInstructor && subTab === 'overview' && (
+        <div className="card-luxury p-4 sm:p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <h3 className="text-base font-extrabold">1连5排 · 7 个班实时战况对比（点击班级一键聚焦）</h3>
+            {activeSquadScope !== 'all' && (
+              <button
+                onClick={() => setActiveSquadScope('all')}
+                className="text-xs font-bold underline"
+                style={{ color: 'var(--gold-hi)' }}
+              >
+                返回全排 7 班总览
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {platoonSquadStats.map(({ squad, total, attended, hwDone, reviewed }) => {
+              const isSelected = activeSquadScope === squad.id;
+              const hwPct = total > 0 ? Math.round((hwDone / total) * 100) : 0;
+              return (
+                <button
+                  key={squad.id}
+                  onClick={() => setActiveSquadScope(isSelected ? 'all' : squad.id)}
+                  className="text-left rounded-xl p-3 border transition-all hover:opacity-95 space-y-2"
+                  style={{
+                    background: isSelected ? 'var(--gold-bg)' : 'var(--bg-surface-3)',
+                    borderColor: isSelected ? 'var(--gold)' : 'var(--border-subtle)',
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-xs font-black truncate" style={{ color: squad.color }}>
+                      {squad.label}
+                    </span>
+                    <span className="text-[10px] font-mono font-bold" style={{ color: 'var(--text-muted)' }}>
+                      {total}人
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1 text-center text-[11px]">
+                    <div className="rounded-lg py-1" style={{ background: 'var(--bg-surface)' }}>
+                      <div className="font-black" style={{ color: 'var(--plus)' }}>{attended}/{total}</div>
+                      <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>出勤</div>
+                    </div>
+                    <div className="rounded-lg py-1" style={{ background: 'var(--bg-surface)' }}>
+                      <div className="font-black" style={{ color: hwPct === 100 && total > 0 ? 'var(--plus)' : 'var(--gold-hi)' }}>
+                        {hwDone}/{total}
+                      </div>
+                      <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>作业</div>
+                    </div>
+                    <div className="rounded-lg py-1" style={{ background: 'var(--bg-surface)' }}>
+                      <div className="font-black" style={{ color: 'var(--text-primary)' }}>{reviewed}</div>
+                      <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>已点评</div>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Member Radar Matrix (shown on overview) */}
+      {subTab === 'overview' && (
       <div className="card-luxury p-4 sm:p-5">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 mb-4">
           <h3 className="text-base font-extrabold">{members.length} 位战友每日作战雷达</h3>
@@ -417,8 +562,10 @@ export const MonitorView: React.FC = () => {
           </table>
         </div>
       </div>
+      )}
 
       {/* Per-Member Exclusive KEY Vault (Cadre Only) */}
+      {((!isInstructor && subTab === 'overview') || (isInstructor && subTab === 'keys')) && (
       <div className="card-luxury rounded-2xl p-5">
         <div className="flex flex-wrap items-center justify-between gap-2.5 mb-4">
           <div>
@@ -567,8 +714,10 @@ export const MonitorView: React.FC = () => {
           </>
         )}
       </div>
+      )}
 
       {/* 3 Smart Auto-Populated WeChat Group Broadcasts */}
+      {subTab === 'overview' && (
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {templates.map((tpl) => (
           <div key={tpl.id} className="card-luxury rounded-2xl p-4 flex flex-col justify-between">
@@ -604,6 +753,7 @@ export const MonitorView: React.FC = () => {
           </div>
         ))}
       </div>
+      )}
     </div>
   );
 };

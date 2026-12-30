@@ -9,10 +9,9 @@ interface Props {
 }
 
 export const LoginModal: React.FC<Props> = ({ onOpenThemes }) => {
-  const { members, skin, loginByKey, cloudStatus, authNotice, autoLoggingIn } = useCamp();
+  const { allMembers, skin, loginByKey, cloudStatus, authNotice, autoLoggingIn } = useCamp();
   const activeSkin = SKIN_MAP[skin];
-  const monitorName = members.find((m) => m.role === 'monitor')?.name || '班长';
-  const deputyName = members.find((m) => m.role === 'deputy')?.name || '副班长';
+  const instructorName = allMembers.find((m) => m.role === 'instructor')?.name || SQUAD_INFO.instructor;
   const [keyInput, setKeyInput] = useState<string>('');
   const [showKey, setShowKey] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -65,16 +64,16 @@ export const LoginModal: React.FC<Props> = ({ onOpenThemes }) => {
         <div className="flex flex-col items-center text-center mb-7">
           <img
             src={SQUAD_INFO.logoPath}
-            alt={`${SQUAD_INFO.className} Logo`}
-            className="w-20 h-20 object-contain mb-3 drop-shadow-[0_4px_16px_rgba(216,174,82,0.35)]"
+            alt={`${SQUAD_INFO.campName} Logo`}
+            className="w-24 h-24 object-contain mb-3 drop-shadow-[0_4px_18px_rgba(242,200,118,0.38)]"
           />
-          <div className="text-xs tracking-[0.28em] font-bold uppercase mb-1" style={{ color: 'var(--gold)' }}>
-            {SQUAD_INFO.campName} · {SQUAD_INFO.unit}
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-wide">
-            <span className="gold-gradient-text">{SQUAD_INFO.className}</span> · 特种兵作战台
+          <h1 className="text-2xl sm:text-3xl font-black tracking-wider">
+            <span className="gold-gradient-text">{SQUAD_INFO.campName}</span>
           </h1>
-          <p className="text-xs sm:text-sm mt-2" style={{ color: 'var(--text-secondary)' }}>
+          <div className="text-sm sm:text-base font-extrabold tracking-[0.2em] mt-1.5" style={{ color: 'var(--gold)' }}>
+            {SQUAD_INFO.className}
+          </div>
+          <p className="text-xs mt-2.5" style={{ color: 'var(--text-secondary)' }}>
             一人一密 · 输入专属 KEY 自动识别你的战友身份
           </p>
         </div>
@@ -180,19 +179,23 @@ export const LoginModal: React.FC<Props> = ({ onOpenThemes }) => {
             >
               <div className="flex items-center justify-center gap-1.5 font-bold" style={{ color: 'var(--gold)' }}>
                 <Shield className="w-3.5 h-3.5" />
-                <span>全班 {members.length} 人独立密钥 · 首次验证后本机自动免密进入</span>
+                <span>{SQUAD_INFO.unit} 7 班协同 · 一人一密首次验证后本机免密进入</span>
               </div>
               <p className="text-center">
-                忘记或遗失 KEY？请联系班长 <strong style={{ color: 'var(--text-secondary)' }}>{monitorName}</strong> 或副班长{' '}
-                <strong style={{ color: 'var(--text-secondary)' }}>{deputyName}</strong> 重置。
+                忘记或遗失 KEY？请联系本班班长或排教官{' '}
+                <strong style={{ color: 'var(--text-secondary)' }}>{instructorName}</strong> 重置。
               </p>
               {cloudStatus === 'local' && (
                 <div
-                  className="mt-2 rounded-xl px-3 py-2 text-center border"
+                  className="mt-2 rounded-xl px-3 py-2 text-left border space-y-1"
                   style={{ background: 'var(--gold-bg)', borderColor: 'var(--border-subtle)', color: 'var(--gold-hi)' }}
                 >
-                  离线演示模式：班长示例 KEY 为 <code className="font-mono font-black">{SQUAD_INFO.keyPrefix}-DEMO01</code>，普通战友为{' '}
-                  <code className="font-mono font-black">{SQUAD_INFO.keyPrefix}-DEMO03</code>
+                  <div className="font-extrabold text-center">离线演示体验 KEY（直接复制输入）：</div>
+                  <div className="flex flex-wrap justify-center gap-x-3 gap-y-1 text-[11px]">
+                    <span>排教官(团子)：<code className="font-mono font-black">1L5P-BOSS01</code></span>
+                    <span>1班班长：<code className="font-mono font-black">1L5P-S1M01</code></span>
+                    <span>1班战友：<code className="font-mono font-black">1L5P-S1U01</code></span>
+                  </div>
                 </div>
               )}
             </div>

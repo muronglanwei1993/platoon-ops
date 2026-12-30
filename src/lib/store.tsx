@@ -4,9 +4,11 @@ import {
   buildInitialDemoCheckins,
   buildInitialDemoEvents,
   buildInitialDemoReflections,
+  INITIAL_HOMEWORK_REVIEWS,
   INITIAL_JANUARY_SCHEDULE,
   INITIAL_MEMBERS,
   INITIAL_MONTHLY_PLANS,
+  INITIAL_NOTICES,
   SQUAD_INFO,
 } from '../data/campData';
 import { createCloudClient, loadCloudConfig, saveCloudConfig } from './supabase';
@@ -17,9 +19,13 @@ import type {
   DailyCheckin,
   FocusMode,
   FocusSession,
+  HomeworkReview,
   MonthlyPlan,
+  NoticeKind,
+  PlatoonNotice,
   ReflectionCategory,
   ReflectionReply,
+  ReviewGrade,
   ScheduleDay,
   SkinId,
   SquadMember,
@@ -28,7 +34,7 @@ import type {
   ThemeMode,
 } from '../types';
 
-const LS_STATE_KEY = `${SQUAD_INFO.storagePrefix}_camp_state_v1`;
+const LS_STATE_KEY = `${SQUAD_INFO.storagePrefix}_camp_state_v3`;
 const LS_SESSION_KEY = `${SQUAD_INFO.storagePrefix}_key_session_v2`;
 const LS_THEME_KEY = `${SQUAD_INFO.storagePrefix}_theme_v1`;
 const LS_SKIN_KEY = `${SQUAD_INFO.storagePrefix}_skin_v2`;
@@ -85,6 +91,8 @@ interface PersistedLocal {
   focusSessions: FocusSession[];
   tacticalEvents: TacticalEvent[];
   reflections: SquadReflection[];
+  notices: PlatoonNotice[];
+  homeworkReviews: HomeworkReview[];
 }
 
 export type CloudStatus = 'local' | 'connecting' | 'connected' | 'error';
@@ -106,8 +114,9 @@ interface CampContextValue {
   pomodoroRequestedMode: FocusMode | null;
   clearPomodoroRequestedMode: () => void;
 
-  // Auth / Identity (Per-Member Unique KEY)
-  members: SquadMember[];
+  // Auth / Identity (Per-Member Unique KEY) & Platoon/Squad Scope
+  allMembers: SquadMember[];
+  members: SquadMember[]; // Scoped trainee roster for current class or selected platoon scope
   currentMember: SquadMember | null;
   currentAccessKey: string;
   authNotice: string;
@@ -125,15 +134,27 @@ interface CampContextValue {
     memberId: string,
     patch: { name?: string; avatar_url?: string; avatar_color?: string }
   ) => Promise<void>;
+  updateMemberExempt: (
+    memberId: string,
+    standingExempt: boolean,
+    exemptNote?: string
+  ) => Promise<void>;
+  isInstructor: boolean;
   isCadre: boolean;
+  activeSquadScope: string; // 'all' | 's1'..'s7'
+  setActiveSquadScope: (squadId: string) => void;
 
-  // Domain Data
+  // Domain Data (scoped to activeSquadScope for views, plus allCheckins/allReviews for platoon overview)
   monthlyPlans: MonthlyPlan[];
   scheduleDays: ScheduleDay[];
+  allCheckins: DailyCheckin[];
   checkins: DailyCheckin[];
   focusSessions: FocusSession[];
   tacticalEvents: TacticalEvent[];
   reflections: SquadReflection[];
+  notices: PlatoonNotice[];
+  allHomeworkReviews: HomeworkReview[];
+  homeworkReviews: HomeworkReview[];
 
   // Mutations
   getCheckin: (memberId: string, dateKey: string) => DailyCheckin;
@@ -154,6 +175,26 @@ interface CampContextValue {
   likeReflection: (id: string) => Promise<void>;
   replyReflection: (id: string, content: string) => Promise<void>;
   deleteReflection: (id: string) => Promise<void>;
+  upsertNotice: (input: {
+    id?: string;
+    kind: NoticeKind;
+    title: string;
+    content: string;
+    pinned: boolean;
+    target_squad: string;
+  }) => Promise<void>;
+  deleteNotice: (id: string) => Promise<void>;
+  ackNotice: (id: string) => Promise<void>;
+  upsertHomeworkReview: (input: {
+    member_id: string;
+    squad_id: string;
+    date_key: string;
+    grade: ReviewGrade;
+    comment: string;
+    points_awarded: number;
+    syncTacticalPoints?: boolean;
+  }) => Promise<void>;
+  deleteHomeworkReview: (id: string) => Promise<void>;
 
   // Cloud Sync
   cloudConfig: CloudConfig;
@@ -191,13 +232,15 @@ function loadLocalState(): PersistedLocal {
       ].sort((a, b) => a.sort_order - b.sort_order);
 
       return {
-        members: mergedMembers,
+        members: mergedMembers.map((m) => ({ ...m, squad_id: m.squad_id || 's1' })),
         monthlyPlans: parsed.monthlyPlans?.length ? parsed.monthlyPlans : INITIAL_MONTHLY_PLANS,
         scheduleDays: parsed.scheduleDays?.length ? parsed.scheduleDays : INITIAL_JANUARY_SCHEDULE,
         checkins: parsed.checkins ?? buildInitialDemoCheckins(),
         focusSessions: parsed.focusSessions ?? [],
         tacticalEvents: parsed.tacticalEvents ?? buildInitialDemoEvents(),
         reflections: parsed.reflections ?? buildInitialDemoReflections(),
+        notices: parsed.notices?.length ? parsed.notices : INITIAL_NOTICES,
+        homeworkReviews: parsed.homeworkReviews ?? INITIAL_HOMEWORK_REVIEWS,
       };
     }
   } catch {}
@@ -209,6 +252,8 @@ function loadLocalState(): PersistedLocal {
     focusSessions: [],
     tacticalEvents: buildInitialDemoEvents(),
     reflections: buildInitialDemoReflections(),
+    notices: INITIAL_NOTICES,
+    homeworkReviews: INITIAL_HOMEWORK_REVIEWS,
   };
 }
 
@@ -248,6 +293,9 @@ export const CampProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [focusSessions, setFocusSessions] = useState<FocusSession[]>(initial.focusSessions);
   const [tacticalEvents, setTacticalEvents] = useState<TacticalEvent[]>(initial.tacticalEvents);
   const [reflections, setReflections] = useState<SquadReflection[]>(initial.reflections);
+  const [notices, setNotices] = useState<PlatoonNotice[]>(initial.notices);
+  const [homeworkReviews, setHomeworkReviews] = useState<HomeworkReview[]>(initial.homeworkReviews);
+  const [instructorSquadFilter, setInstructorSquadFilter] = useState<string>('all');
 
   const initialSession = useMemo(() => loadSavedSession(), []);
   const [currentMemberId, setCurrentMemberId] = useState<string | null>(initialSession?.memberId || null);
@@ -288,21 +336,87 @@ export const CampProvider: React.FC<{ children: React.ReactNode }> = ({ children
       focusSessions,
       tacticalEvents,
       reflections,
+      notices,
+      homeworkReviews,
     };
     try {
       localStorage.setItem(LS_STATE_KEY, JSON.stringify(payload));
     } catch {}
-  }, [members, monthlyPlans, scheduleDays, checkins, focusSessions, tacticalEvents, reflections]);
+  }, [members, monthlyPlans, scheduleDays, checkins, focusSessions, tacticalEvents, reflections, notices, homeworkReviews]);
 
   const currentMember = useMemo(
     () => members.find((m) => m.id === currentMemberId) || null,
     [members, currentMemberId]
   );
 
-  const isCadre = currentMember?.role === 'monitor' || currentMember?.role === 'deputy';
+  const isInstructor = currentMember?.role === 'instructor';
+  const isCadre =
+    currentMember?.role === 'instructor' ||
+    currentMember?.role === 'monitor' ||
+    currentMember?.role === 'deputy';
+
+  const activeSquadScope = useMemo(() => {
+    if (!currentMember) return 'all';
+    if (currentMember.role === 'instructor') return instructorSquadFilter || 'all';
+    return currentMember.squad_id || 's1';
+  }, [currentMember, instructorSquadFilter]);
+
+  const setActiveSquadScope = useCallback(
+    (squadId: string) => {
+      if (currentMember?.role === 'instructor') {
+        setInstructorSquadFilter(squadId || 'all');
+      }
+    },
+    [currentMember]
+  );
+
+  // Scoped trainee list: excludes instructor from trainee attendance/leaderboards
+  const scopedMembers = useMemo(() => {
+    const trainees = members.filter((m) => m.role !== 'instructor');
+    if (activeSquadScope === 'all') return trainees;
+    return trainees.filter((m) => m.squad_id === activeSquadScope);
+  }, [members, activeSquadScope]);
+
+  const scopedMemberIdSet = useMemo(() => new Set(scopedMembers.map((m) => m.id)), [scopedMembers]);
+
+  const scopedCheckins = useMemo(
+    () => (activeSquadScope === 'all' ? checkins : checkins.filter((c) => scopedMemberIdSet.has(c.member_id))),
+    [activeSquadScope, checkins, scopedMemberIdSet]
+  );
+
+  const scopedFocusSessions = useMemo(
+    () => (activeSquadScope === 'all' ? focusSessions : focusSessions.filter((f) => scopedMemberIdSet.has(f.member_id))),
+    [activeSquadScope, focusSessions, scopedMemberIdSet]
+  );
+
+  const scopedTacticalEvents = useMemo(
+    () => (activeSquadScope === 'all' ? tacticalEvents : tacticalEvents.filter((e) => scopedMemberIdSet.has(e.member_id))),
+    [activeSquadScope, tacticalEvents, scopedMemberIdSet]
+  );
+
+  const scopedReflections = useMemo(() => {
+    if (activeSquadScope === 'all') return reflections;
+    return reflections.filter((r) => {
+      const author = members.find((m) => m.id === r.member_id);
+      return author?.role === 'instructor' || scopedMemberIdSet.has(r.member_id);
+    });
+  }, [activeSquadScope, reflections, members, scopedMemberIdSet]);
+
+  const scopedNotices = useMemo(() => {
+    if (activeSquadScope === 'all') return notices;
+    return notices.filter((n) => n.target_squad === 'all' || n.target_squad === activeSquadScope);
+  }, [activeSquadScope, notices]);
+
+  const scopedHomeworkReviews = useMemo(
+    () =>
+      activeSquadScope === 'all'
+        ? homeworkReviews
+        : homeworkReviews.filter((r) => r.squad_id === activeSquadScope || scopedMemberIdSet.has(r.member_id)),
+    [activeSquadScope, homeworkReviews, scopedMemberIdSet]
+  );
 
   const fetchAllFromCloud = useCallback(async (sb: SupabaseClient) => {
-    const [mRes, pRes, sRes, cRes, fRes, eRes, rRes] = await Promise.all([
+    const [mRes, pRes, sRes, cRes, fRes, eRes, rRes, nRes, hrRes] = await Promise.all([
       sb.from('squad_members').select('*').order('sort_order', { ascending: true }),
       sb.from('monthly_plans').select('*'),
       sb.from('schedule_days').select('*').order('date_key', { ascending: true }),
@@ -310,10 +424,19 @@ export const CampProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sb.from('focus_sessions').select('*').order('completed_at', { ascending: false }).limit(200),
       sb.from('tactical_events').select('*').order('created_at', { ascending: false }).limit(300),
       sb.from('squad_reflections').select('*').order('created_at', { ascending: false }).limit(200),
+      sb.from('platoon_notices').select('*').order('pinned', { ascending: false }).order('updated_at', { ascending: false }),
+      sb.from('homework_reviews').select('*').order('updated_at', { ascending: false }).limit(400),
     ]);
 
     if (mRes.error) throw mRes.error;
-    if (mRes.data && mRes.data.length > 0) setMembers(mRes.data as SquadMember[]);
+    if (mRes.data && mRes.data.length > 0) {
+      setMembers(
+        (mRes.data as SquadMember[]).map((m) => ({
+          ...m,
+          squad_id: m.squad_id || (m.role === 'instructor' ? 'platoon' : 's1'),
+        }))
+      );
+    }
     if (pRes.data && pRes.data.length > 0) {
       setMonthlyPlans(
         pRes.data.map((row: Record<string, unknown>) => ({
@@ -342,6 +465,38 @@ export const CampProvider: React.FC<{ children: React.ReactNode }> = ({ children
           status: row.status === 'resolved' ? 'resolved' : 'open',
           likes: Number(row.likes || 0),
           replies: Array.isArray(row.replies_json) ? (row.replies_json as ReflectionReply[]) : [],
+          created_at: String(row.created_at || new Date().toISOString()),
+          updated_at: String(row.updated_at || new Date().toISOString()),
+        }))
+      );
+    }
+    if (!nRes.error && nRes.data) {
+      setNotices(
+        nRes.data.map((row: Record<string, unknown>) => ({
+          id: String(row.id),
+          kind: row.kind === 'rule' ? 'rule' : 'announcement',
+          title: String(row.title || ''),
+          content: String(row.content || ''),
+          pinned: Boolean(row.pinned),
+          target_squad: String(row.target_squad || 'all'),
+          ack_member_ids: Array.isArray(row.ack_member_ids) ? (row.ack_member_ids as string[]) : [],
+          created_by: String(row.created_by || SQUAD_INFO.instructor),
+          created_at: String(row.created_at || new Date().toISOString()),
+          updated_at: String(row.updated_at || new Date().toISOString()),
+        }))
+      );
+    }
+    if (!hrRes.error && hrRes.data) {
+      setHomeworkReviews(
+        hrRes.data.map((row: Record<string, unknown>) => ({
+          id: String(row.id),
+          member_id: String(row.member_id),
+          squad_id: String(row.squad_id || 's1'),
+          date_key: String(row.date_key),
+          grade: (row.grade as ReviewGrade) || 'good',
+          comment: String(row.comment || ''),
+          points_awarded: Number(row.points_awarded || 0),
+          reviewer_name: String(row.reviewer_name || SQUAD_INFO.instructor),
           created_at: String(row.created_at || new Date().toISOString()),
           updated_at: String(row.updated_at || new Date().toISOString()),
         }))
@@ -403,6 +558,12 @@ export const CampProvider: React.FC<{ children: React.ReactNode }> = ({ children
       .on('postgres_changes', { event: '*', schema: 'public', table: 'squad_reflections' }, () => {
         fetchAllFromCloud(sb).catch(() => {});
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'platoon_notices' }, () => {
+        fetchAllFromCloud(sb).catch(() => {});
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'homework_reviews' }, () => {
+        fetchAllFromCloud(sb).catch(() => {});
+      })
       .subscribe();
 
     return () => {
@@ -459,7 +620,20 @@ export const CampProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       // Pure offline local fallback (only when Supabase is not configured)
-      const target = members.find((m) => normalizeAccessKey(m.pin || '') === norm);
+      let target = members.find((m) => normalizeAccessKey(m.pin || '') === norm);
+      if (!target) {
+        const configMatch = INITIAL_MEMBERS.find((m) => normalizeAccessKey(m.pin || '') === norm);
+        if (configMatch) {
+          target = configMatch;
+          setMembers((prev) => {
+            const exists = prev.some((m) => m.id === configMatch.id);
+            if (exists) {
+              return prev.map((m) => (m.id === configMatch.id ? { ...m, pin: configMatch.pin } : m));
+            }
+            return [...prev, configMatch];
+          });
+        }
+      }
       if (!target) {
         return { ok: false, error: '专属 KEY 无效，请检查输入是否正确' };
       }
@@ -606,9 +780,10 @@ export const CampProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     const map: Record<string, string> = {};
-    for (const m of members) map[m.id] = m.pin;
+    const visible = isInstructor ? members : members.filter((m) => m.squad_id === currentMember?.squad_id);
+    for (const m of visible) map[m.id] = m.pin;
     return { ok: true, keys: map };
-  }, [isCadre, cloudConfig, currentAccessKey, members]);
+  }, [isCadre, isInstructor, cloudConfig, currentAccessKey, members, currentMember]);
 
   const updateMemberProfile = useCallback(
     async (memberId: string, patch: { name?: string; avatar_url?: string; avatar_color?: string }) => {
@@ -631,6 +806,25 @@ export const CampProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [cloudStatus]
   );
 
+  const updateMemberExempt = useCallback(
+    async (memberId: string, standingExempt: boolean, exemptNote = '') => {
+      setMembers((prev) =>
+        prev.map((m) =>
+          m.id === memberId
+            ? { ...m, standing_exempt: standingExempt, exempt_note: exemptNote.trim() }
+            : m
+        )
+      );
+      if (clientRef.current && cloudStatus === 'connected') {
+        await clientRef.current
+          .from('squad_members')
+          .update({ standing_exempt: standingExempt, exempt_note: exemptNote.trim() })
+          .eq('id', memberId);
+      }
+    },
+    [cloudStatus]
+  );
+
   const getCheckin = useCallback(
     (memberId: string, dateKey: string): DailyCheckin => {
       const found = checkins.find((c) => c.member_id === memberId && c.date_key === dateKey);
@@ -646,6 +840,8 @@ export const CampProvider: React.FC<{ children: React.ReactNode }> = ({ children
         declaration_done: false,
         journal_note: '',
         focus_minutes: 0,
+        exempt_mode: 'none',
+        exempt_reason: '',
         updated_at: new Date().toISOString(),
       };
     },
@@ -667,6 +863,8 @@ export const CampProvider: React.FC<{ children: React.ReactNode }> = ({ children
         declaration_done: existing?.declaration_done ?? false,
         journal_note: existing?.journal_note ?? '',
         focus_minutes: existing?.focus_minutes ?? 0,
+        exempt_mode: existing?.exempt_mode ?? 'none',
+        exempt_reason: existing?.exempt_reason ?? '',
         ...patch,
         updated_at: new Date().toISOString(),
       };
@@ -924,6 +1122,130 @@ export const CampProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [cloudStatus]
   );
 
+  const upsertNotice = useCallback(
+    async (input: {
+      id?: string;
+      kind: NoticeKind;
+      title: string;
+      content: string;
+      pinned: boolean;
+      target_squad: string;
+    }) => {
+      const now = new Date().toISOString();
+      const id = input.id || `${input.kind}_${Date.now()}`;
+      const existing = notices.find((n) => n.id === id);
+      const next: PlatoonNotice = {
+        id,
+        kind: input.kind,
+        title: input.title.trim(),
+        content: input.content.trim(),
+        pinned: input.pinned,
+        target_squad: input.target_squad || 'all',
+        ack_member_ids: existing?.ack_member_ids ?? [],
+        created_by: existing?.created_by ?? currentMember?.name ?? SQUAD_INFO.instructor,
+        created_at: existing?.created_at ?? now,
+        updated_at: now,
+      };
+      setNotices((prev) => {
+        const idx = prev.findIndex((n) => n.id === id);
+        const list = idx >= 0 ? prev.map((n, i) => (i === idx ? next : n)) : [next, ...prev];
+        return list.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated_at.localeCompare(a.updated_at));
+      });
+      if (clientRef.current && cloudStatus === 'connected') {
+        await clientRef.current.from('platoon_notices').upsert(next, { onConflict: 'id' });
+      }
+    },
+    [notices, currentMember, cloudStatus]
+  );
+
+  const deleteNotice = useCallback(
+    async (id: string) => {
+      setNotices((prev) => prev.filter((n) => n.id !== id));
+      if (clientRef.current && cloudStatus === 'connected') {
+        await clientRef.current.from('platoon_notices').delete().eq('id', id);
+      }
+    },
+    [cloudStatus]
+  );
+
+  const ackNotice = useCallback(
+    async (id: string) => {
+      if (!currentMember) return;
+      const target = notices.find((n) => n.id === id);
+      if (!target) return;
+      if (target.ack_member_ids.includes(currentMember.id)) return;
+      const nextAcks = [...target.ack_member_ids, currentMember.id];
+      setNotices((prev) => prev.map((n) => (n.id === id ? { ...n, ack_member_ids: nextAcks } : n)));
+      if (clientRef.current && cloudStatus === 'connected') {
+        await clientRef.current.from('platoon_notices').update({ ack_member_ids: nextAcks }).eq('id', id);
+      }
+    },
+    [currentMember, notices, cloudStatus]
+  );
+
+  const upsertHomeworkReview = useCallback(
+    async (input: {
+      member_id: string;
+      squad_id: string;
+      date_key: string;
+      grade: ReviewGrade;
+      comment: string;
+      points_awarded: number;
+      syncTacticalPoints?: boolean;
+    }) => {
+      const now = new Date().toISOString();
+      const id = `${input.member_id}_${input.date_key}`;
+      const existing = homeworkReviews.find((r) => r.id === id);
+      const next: HomeworkReview = {
+        id,
+        member_id: input.member_id,
+        squad_id: input.squad_id,
+        date_key: input.date_key,
+        grade: input.grade,
+        comment: input.comment.trim(),
+        points_awarded: input.points_awarded,
+        reviewer_name: currentMember?.name || SQUAD_INFO.instructor,
+        created_at: existing?.created_at ?? now,
+        updated_at: now,
+      };
+      setHomeworkReviews((prev) => {
+        const idx = prev.findIndex((r) => r.id === id);
+        return idx >= 0 ? prev.map((r, i) => (i === idx ? next : r)) : [next, ...prev];
+      });
+      if (clientRef.current && cloudStatus === 'connected') {
+        await clientRef.current.from('homework_reviews').upsert(next, { onConflict: 'id' });
+      }
+      if (input.syncTacticalPoints && input.points_awarded !== 0) {
+        const label =
+          input.grade === 'excellent'
+            ? '优秀作业（教官点评）'
+            : input.grade === 'improve'
+            ? '作业打磨提醒'
+            : '教官点评加分';
+        await addTacticalEvent({
+          member_id: input.member_id,
+          date_key: input.date_key,
+          rule_label: label,
+          points: input.points_awarded,
+          scope: 'personal',
+          note: input.comment.trim() || `${SQUAD_INFO.instructor}教官点评`,
+          created_by: currentMember?.name || SQUAD_INFO.instructor,
+        });
+      }
+    },
+    [homeworkReviews, currentMember, cloudStatus, addTacticalEvent]
+  );
+
+  const deleteHomeworkReview = useCallback(
+    async (id: string) => {
+      setHomeworkReviews((prev) => prev.filter((r) => r.id !== id));
+      if (clientRef.current && cloudStatus === 'connected') {
+        await clientRef.current.from('homework_reviews').delete().eq('id', id);
+      }
+    },
+    [cloudStatus]
+  );
+
   const connectCloud = useCallback(async (cfg: CloudConfig) => {
     saveCloudConfig(cfg);
     setCloudConfig(cfg);
@@ -1018,7 +1340,8 @@ export const CampProvider: React.FC<{ children: React.ReactNode }> = ({ children
         launchPomodoroForTask,
         pomodoroRequestedMode,
         clearPomodoroRequestedMode,
-        members,
+        allMembers: members,
+        members: scopedMembers,
         currentMember,
         currentAccessKey,
         authNotice,
@@ -1030,13 +1353,21 @@ export const CampProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updateMemberKey,
         listAllMemberKeys,
         updateMemberProfile,
+        updateMemberExempt,
+        isInstructor,
         isCadre,
+        activeSquadScope,
+        setActiveSquadScope,
         monthlyPlans,
         scheduleDays,
-        checkins,
-        focusSessions,
-        tacticalEvents,
-        reflections,
+        allCheckins: checkins,
+        checkins: scopedCheckins,
+        focusSessions: scopedFocusSessions,
+        tacticalEvents: scopedTacticalEvents,
+        reflections: scopedReflections,
+        notices: scopedNotices,
+        allHomeworkReviews: homeworkReviews,
+        homeworkReviews: scopedHomeworkReviews,
         getCheckin,
         upsertCheckin,
         logFocusSession,
@@ -1049,6 +1380,11 @@ export const CampProvider: React.FC<{ children: React.ReactNode }> = ({ children
         likeReflection,
         replyReflection,
         deleteReflection,
+        upsertNotice,
+        deleteNotice,
+        ackNotice,
+        upsertHomeworkReview,
+        deleteHomeworkReview,
         cloudConfig,
         cloudStatus,
         cloudError,

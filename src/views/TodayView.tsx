@@ -11,17 +11,27 @@ import {
   Copy,
   Check,
   Flame,
+  Megaphone,
   MessageSquareHeart,
   Mic,
   Pause,
   Play,
   RotateCcw,
+  Star,
   Timer,
   Trophy,
   Users,
 } from 'lucide-react';
 import { getTodayDateKey, useCamp } from '../lib/store';
-import { SCHEDULE_TYPE_META, SQUAD_INFO } from '../data/campData';
+import {
+  ATTENDANCE_META,
+  getSquadDef,
+  getSquadLabel,
+  PLATOON_SQUADS,
+  resolveAttendanceState,
+  SCHEDULE_TYPE_META,
+  SQUAD_INFO,
+} from '../data/campData';
 import { MemberAvatar } from '../components/MemberAvatar';
 
 function shiftDate(dateKey: string, deltaDays: number): string {
@@ -33,13 +43,19 @@ function shiftDate(dateKey: string, deltaDays: number): string {
   return `${yy}-${mm}-${dd}`;
 }
 
-export const TodayView: React.FC = () => {
+export const TodayView: React.FC<{ onOpenRules?: () => void }> = ({ onOpenRules }) => {
   const {
     currentMember,
     members,
+    isInstructor,
+    activeSquadScope,
+    setActiveSquadScope,
     scheduleDays,
     checkins,
     reflections,
+    notices,
+    homeworkReviews,
+    ackNotice,
     selectedDate,
     setSelectedDate,
     getCheckin,
@@ -51,6 +67,21 @@ export const TodayView: React.FC = () => {
   } = useCamp();
 
   const [copiedReport, setCopiedReport] = useState(false);
+  const [copiedNoticeId, setCopiedNoticeId] = useState('');
+  const [exemptReasonInput, setExemptReasonInput] = useState('');
+  const [showExemptBox, setShowExemptBox] = useState(false);
+
+  const pinnedAnnouncements = useMemo(
+    () => notices.filter((n) => n.kind === 'announcement' && n.pinned).slice(0, 2),
+    [notices]
+  );
+
+  const myLatestReview = useMemo(() => {
+    if (!currentMember || isInstructor) return null;
+    const sameDay = homeworkReviews.find((r) => r.member_id === currentMember.id && r.date_key === selectedDate);
+    if (sameDay) return sameDay;
+    return homeworkReviews.find((r) => r.member_id === currentMember.id) || null;
+  }, [currentMember, isInstructor, homeworkReviews, selectedDate]);
 
   // Inline Mini-Pomodoro right on TodayView
   const [miniMins, setMiniMins] = useState<number>(25);
@@ -136,32 +167,63 @@ export const TodayView: React.FC = () => {
     ? [myCheckin.attended, myCheckin.input_done, myCheckin.homework_done, myCheckin.feedback_done].filter(Boolean).length
     : 0;
 
-  // Live Squad Board for selectedDate
+  // Live Squad Board for selectedDate (5-state attendance aware)
   const squadBoard = useMemo(() => {
     const monthPrefix = selectedDate.slice(0, 7);
     return members.map((m) => {
       const todayRow = getCheckin(m.id, selectedDate);
+      const state = resolveAttendanceState(m, todayRow, selectedDate);
       const monthAttend = checkins.filter(
         (c) =>
           c.member_id === m.id &&
-          c.attended &&
+          (c.attended || c.homework_done) &&
           (c.date_key.startsWith(monthPrefix) ||
             (monthPrefix === '2026-12' && c.date_key.startsWith('2026-12')))
       ).length;
       return {
         member: m,
         today: todayRow,
+        state,
         monthAttend,
       };
     });
   }, [members, checkins, selectedDate, getCheckin]);
 
-  const attendedCount = squadBoard.filter((x) => x.today.attended).length;
-  const hwCount = squadBoard.filter((x) => x.today.homework_done).length;
+  const normalDoneCount = squadBoard.filter((x) => ATTENDANCE_META[x.state].countsAsNormal).length;
+  const pending24hCount = squadBoard.filter((x) => x.state === 'pending_24h').length;
+  const absentCount = squadBoard.filter((x) => x.state === 'absent').length;
+
+  const platoonMatrixCards = useMemo(() => {
+    if (activeSquadScope !== 'all') return [];
+    return PLATOON_SQUADS.map((sq) => {
+      const rows = squadBoard.filter((x) => x.member.squad_id === sq.id);
+      const normal = rows.filter((x) => ATTENDANCE_META[x.state].countsAsNormal).length;
+      const pending = rows.filter((x) => x.state === 'pending_24h').length;
+      const absent = rows.filter((x) => x.state === 'absent').length;
+      const pct = rows.length > 0 ? Math.round((normal / rows.length) * 100) : 0;
+      return { squad: sq, total: rows.length, normal, pending, absent, pct };
+    });
+  }, [activeSquadScope, squadBoard]);
+
+  const abnormalBoard = useMemo(
+    () => squadBoard.filter((x) => x.state === 'absent' || x.state === 'pending_24h'),
+    [squadBoard]
+  );
 
   const handleToggle = (field: 'attended' | 'input_done' | 'homework_done' | 'feedback_done' | 'declaration_done') => {
     if (!currentMember || !myCheckin) return;
     upsertCheckin(currentMember.id, selectedDate, { [field]: !myCheckin[field] });
+  };
+
+  const handleApplyTempExempt = async () => {
+    if (!currentMember || !myCheckin) return;
+    const isCurrentlyTemp = myCheckin.exempt_mode === 'temp';
+    await upsertCheckin(currentMember.id, selectedDate, {
+      exempt_mode: isCurrentlyTemp ? 'none' : 'temp',
+      exempt_reason: isCurrentlyTemp ? '' : exemptReasonInput.trim() || '临时无法参训，24h内补交',
+    });
+    setShowExemptBox(false);
+    setExemptReasonInput('');
   };
 
   const generatedWechatText = useMemo(() => {
@@ -248,6 +310,119 @@ export const TodayView: React.FC = () => {
           ))}
         </div>
       </div>
+
+      {/* Pinned Instructor Announcements */}
+      {pinnedAnnouncements.length > 0 && (
+        <div className="space-y-2">
+          {pinnedAnnouncements.map((notice) => {
+            const acked = currentMember ? notice.ack_member_ids.includes(currentMember.id) : false;
+            return (
+              <div
+                key={notice.id}
+                className="rounded-2xl px-4 py-3 border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                style={{ background: 'var(--gold-bg)', borderColor: 'var(--border-strong)' }}
+              >
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <Megaphone className="w-4 h-4 mt-0.5 shrink-0" style={{ color: 'var(--gold-hi)' }} />
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-black" style={{ color: 'var(--gold-hi)' }}>
+                      {notice.title}
+                    </div>
+                    <p className="text-xs mt-0.5 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                      {notice.content}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {currentMember && !isInstructor && (
+                    <button
+                      onClick={() => ackNotice(notice.id)}
+                      disabled={acked}
+                      className="px-2.5 py-1 rounded-xl text-[11px] font-extrabold border whitespace-nowrap disabled:opacity-70"
+                      style={{
+                        background: acked ? 'var(--plus-bg)' : 'var(--bg-surface)',
+                        borderColor: acked ? 'var(--plus)' : 'var(--border-strong)',
+                        color: acked ? 'var(--plus)' : 'var(--gold-hi)',
+                      }}
+                    >
+                      {acked ? '✓ 已收到' : '收到'}
+                    </button>
+                  )}
+                  <button
+                    onClick={async () => {
+                      const scopeText = notice.target_squad === 'all' ? `${SQUAD_INFO.unit}全排` : getSquadLabel(notice.target_squad);
+                      await navigator.clipboard.writeText(`【${scopeText} · ${notice.created_by}教官】${notice.title}\n${notice.content}`);
+                      setCopiedNoticeId(notice.id);
+                      setTimeout(() => setCopiedNoticeId(''), 1800);
+                    }}
+                    className="px-2.5 py-1 rounded-xl text-[11px] font-bold border whitespace-nowrap"
+                    style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+                  >
+                    {copiedNoticeId === notice.id ? '已复制' : '复制发群'}
+                  </button>
+                  {onOpenRules && (
+                    <button
+                      onClick={onOpenRules}
+                      className="px-2.5 py-1 rounded-xl text-[11px] font-bold border whitespace-nowrap"
+                      style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--gold-hi)' }}
+                    >
+                      看排规
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Instructor Homework Review Feedback Card for Trainee */}
+      {myLatestReview && (
+        <div
+          className="rounded-2xl px-4 py-3.5 border flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+          style={{
+            background: myLatestReview.grade === 'excellent' ? 'var(--gold-bg)' : 'var(--bg-surface)',
+            borderColor: myLatestReview.grade === 'excellent' ? 'var(--gold)' : 'var(--border-strong)',
+          }}
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <Star className="w-4 h-4 mt-0.5 shrink-0" style={{ color: 'var(--gold-hi)' }} />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-black" style={{ color: 'var(--gold-hi)' }}>
+                  {myLatestReview.reviewer_name}教官作业点评（{myLatestReview.date_key}）
+                </span>
+                <span
+                  className="text-[10px] font-black px-2 py-0.5 rounded-full"
+                  style={{
+                    background:
+                      myLatestReview.grade === 'excellent'
+                        ? 'var(--plus-bg)'
+                        : myLatestReview.grade === 'improve'
+                        ? 'var(--minus-bg)'
+                        : 'var(--bg-surface-3)',
+                    color:
+                      myLatestReview.grade === 'excellent'
+                        ? 'var(--plus)'
+                        : myLatestReview.grade === 'improve'
+                        ? 'var(--minus)'
+                        : 'var(--text-secondary)',
+                  }}
+                >
+                  {myLatestReview.grade === 'excellent'
+                    ? `⭐ 优秀作业${myLatestReview.points_awarded > 0 ? ` +${myLatestReview.points_awarded}分` : ''}`
+                    : myLatestReview.grade === 'improve'
+                    ? '⚠️ 需打磨'
+                    : '✅ 已阅达标'}
+                </span>
+              </div>
+              <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--text-primary)' }}>
+                {myLatestReview.comment}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Main 2-column Command Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -417,6 +592,90 @@ export const TodayView: React.FC = () => {
                 );
               })}
 
+              {/* Self-service 24h Extension Bar (Trainees & Monitors) */}
+              {currentMember && !isInstructor && myCheckin && (
+                <div
+                  className="rounded-xl p-3 border space-y-2"
+                  style={{
+                    background:
+                      currentMember.standing_exempt
+                        ? ATTENDANCE_META.standing_done.bg
+                        : myCheckin.exempt_mode === 'temp'
+                        ? ATTENDANCE_META.temp_done.bg
+                        : 'var(--bg-surface-3)',
+                    borderColor:
+                      currentMember.standing_exempt
+                        ? ATTENDANCE_META.standing_done.border
+                        : myCheckin.exempt_mode === 'temp'
+                        ? ATTENDANCE_META.temp_done.border
+                        : 'var(--border-subtle)',
+                  }}
+                >
+                  {currentMember.standing_exempt ? (
+                    <div className="text-xs font-bold" style={{ color: ATTENDANCE_META.standing_done.color }}>
+                      🔵 你已备案「固定延交（+24h）」：次日 20:00 前提交作业即计正常出勤
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-bold" style={{ color: 'var(--text-secondary)' }}>
+                          {myCheckin.exempt_mode === 'temp' ? (
+                            <span style={{ color: ATTENDANCE_META.temp_done.color }}>
+                              🟡 已申请今日 24h 临时延交（次日 20:00 前补交计正常）
+                              {myCheckin.exempt_reason ? ` · ${myCheckin.exempt_reason}` : ''}
+                            </span>
+                          ) : (
+                            <span>今晚无法参训？可申请 24h 临时延交（次日 20:00 前补交作业即计正常）</span>
+                          )}
+                        </div>
+                        {myCheckin.exempt_mode === 'temp' ? (
+                          <button
+                            type="button"
+                            onClick={handleApplyTempExempt}
+                            className="px-2.5 py-1 rounded-lg border text-[11px] font-bold"
+                            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
+                          >
+                            取消临时延交
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setShowExemptBox((v) => !v)}
+                            className="px-2.5 py-1 rounded-lg border text-[11px] font-extrabold"
+                            style={{
+                              background: 'var(--bg-surface)',
+                              borderColor: ATTENDANCE_META.temp_done.border,
+                              color: ATTENDANCE_META.temp_done.color,
+                            }}
+                          >
+                            {showExemptBox ? '收起' : '申请今日 24h 延交'}
+                          </button>
+                        )}
+                      </div>
+                      {showExemptBox && myCheckin.exempt_mode !== 'temp' && (
+                        <div className="flex items-center gap-2 pt-1">
+                          <input
+                            type="text"
+                            value={exemptReasonInput}
+                            onChange={(e) => setExemptReasonInput(e.target.value)}
+                            placeholder="简短备注原因（选填，如：今晚加班/出差）"
+                            className="flex-1 rounded-lg px-3 py-1.5 text-xs border outline-none"
+                            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+                          />
+                          <button
+                            type="button"
+                            onClick={handleApplyTempExempt}
+                            className="px-3 py-1.5 rounded-lg text-xs font-extrabold btn-skin-primary shrink-0"
+                          >
+                            确认申请
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
               {/* Declaration ritual quick toggle */}
               <button
                 onClick={() => handleToggle('declaration_done')}
@@ -545,90 +804,171 @@ export const TodayView: React.FC = () => {
               <div className="min-w-0">
                 <h3 className="text-base font-extrabold flex items-center gap-2">
                   <Users className="w-4 h-4 shrink-0" style={{ color: 'var(--gold)' }} />
-                  <span className="truncate">全班 {members.length} 人实时战况榜</span>
+                  <span className="truncate">
+                    {activeSquadScope === 'all'
+                      ? `1连5排 · 7 班实时战况矩阵（${members.length}人）`
+                      : `${getSquadLabel(activeSquadScope)} · 战况方阵（${members.length}人）`}
+                  </span>
                 </h3>
                 <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                  {selectedDate} · 齐心冲 100% 毕业 (+50 分)
+                  {selectedDate} · 绿/蓝/黄均计正常出勤 · 点班级可下钻明细
                 </p>
               </div>
-              <div className="flex items-center gap-2 text-xs font-bold shrink-0">
-                <span className="px-2.5 py-1 rounded-lg whitespace-nowrap" style={{ background: 'var(--plus-bg)', color: 'var(--plus)' }}>
-                  出勤 {attendedCount}/{members.length}
+              <div className="flex items-center gap-1.5 text-[11px] font-bold shrink-0 flex-wrap">
+                <span className="px-2 py-1 rounded-lg whitespace-nowrap" style={{ background: ATTENDANCE_META.ontime.bg, color: ATTENDANCE_META.ontime.color }}>
+                  正常 {normalDoneCount}/{members.length}
                 </span>
-                <span className="px-2.5 py-1 rounded-lg whitespace-nowrap" style={{ background: 'var(--gold-bg)', color: 'var(--gold-hi)' }}>
-                  作业 {hwCount}/{members.length}
+                {pending24hCount > 0 && (
+                  <span className="px-2 py-1 rounded-lg whitespace-nowrap" style={{ background: ATTENDANCE_META.pending_24h.bg, color: ATTENDANCE_META.pending_24h.color }}>
+                    待补 {pending24hCount}
+                  </span>
+                )}
+                <span className="px-2 py-1 rounded-lg whitespace-nowrap" style={{ background: ATTENDANCE_META.absent.bg, color: ATTENDANCE_META.absent.color }}>
+                  缺勤 {absentCount}
                 </span>
               </div>
             </div>
 
-            {/* Class Progress Bar */}
+            {/* Overall Progress Bar */}
             <div className="mb-4">
               <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--bg-surface-3)' }}>
                 <div
                   className="h-full rounded-full transition-all duration-500"
                   style={{
-                    width: `${Math.round((attendedCount / Math.max(1, members.length)) * 100)}%`,
-                    background: 'linear-gradient(90deg, #52D488, #E5B44A)',
+                    width: `${Math.round((normalDoneCount / Math.max(1, members.length)) * 100)}%`,
+                    background: 'linear-gradient(90deg, #22C55E, #E5B44A)',
                   }}
                 />
               </div>
             </div>
 
-            <div className="space-y-2">
-              {squadBoard.map(({ member, today, monthAttend }) => {
-                const isMe = member.id === currentMember?.id;
-                const allDone = today.attended && today.homework_done;
-                return (
-                  <div
-                    key={member.id}
-                    className="rounded-xl px-3.5 py-2.5 border flex items-center justify-between gap-2"
-                    style={{
-                      background: isMe ? 'var(--gold-bg)' : 'var(--bg-surface-3)',
-                      borderColor: isMe ? 'var(--gold)' : 'var(--border-subtle)',
-                    }}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <MemberAvatar member={member} size="sm" />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="text-sm font-bold truncate">{member.name}</span>
-                          {member.role !== 'member' && (
-                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded whitespace-nowrap shrink-0" style={{ background: 'var(--bg-surface)', color: 'var(--gold)' }}>
-                              {member.role_label}
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                          专注 {today.focus_minutes}m · 本期出勤 {monthAttend} 天
+            {activeSquadScope === 'all' ? (
+              <div className="space-y-4">
+                {/* 7-Squad Matrix Grid for Platoon Instructor */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {platoonMatrixCards.map(({ squad, total, normal, pending, absent, pct }) => (
+                    <button
+                      key={squad.id}
+                      onClick={() => setActiveSquadScope(squad.id)}
+                      className="text-left rounded-xl p-3 border transition-all hover:opacity-95 space-y-2"
+                      style={{ background: 'var(--bg-surface-3)', borderColor: 'var(--border-subtle)' }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-black truncate" style={{ color: squad.color }}>
+                          {squad.label}
+                        </span>
+                        <span className="text-xs font-mono font-black" style={{ color: pct === 100 ? 'var(--plus)' : 'var(--gold-hi)' }}>
+                          {pct}%
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--bg-surface)' }}>
+                        <div className="h-full rounded-full" style={{ width: `${pct}%`, background: squad.color }} />
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] font-bold">
+                        <span style={{ color: ATTENDANCE_META.ontime.color }}>正常 {normal}/{total}</span>
+                        <div className="flex items-center gap-2">
+                          {pending > 0 && <span style={{ color: ATTENDANCE_META.pending_24h.color }}>待补 {pending}</span>}
+                          <span style={{ color: absent > 0 ? ATTENDANCE_META.absent.color : 'var(--text-muted)' }}>缺勤 {absent}</span>
                         </div>
                       </div>
-                    </div>
+                    </button>
+                  ))}
+                </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0 text-[11px] font-bold">
-                      <span
-                        className="px-2 py-0.5 rounded-md whitespace-nowrap"
-                        style={{
-                          background: today.attended ? 'var(--plus-bg)' : 'var(--bg-surface)',
-                          color: today.attended ? 'var(--plus)' : 'var(--text-muted)',
-                        }}
-                      >
-                        {today.attended ? '已出勤' : '未打卡'}
-                      </span>
-                      <span
-                        className="px-2 py-0.5 rounded-md whitespace-nowrap"
-                        style={{
-                          background: today.homework_done ? 'var(--gold-bg)' : 'var(--bg-surface)',
-                          color: today.homework_done ? 'var(--gold-hi)' : 'var(--text-muted)',
-                        }}
-                      >
-                        {today.homework_done ? '已交' : '待交'}
-                      </span>
-                      {allDone && <Trophy className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--gold)' }} />}
-                    </div>
+                {/* Today's Abnormal / Pending Focus List (instead of 74-row wall) */}
+                <div className="rounded-xl p-3 border space-y-2" style={{ background: 'var(--bg-surface-3)', borderColor: 'var(--border-subtle)' }}>
+                  <div className="flex items-center justify-between text-xs font-extrabold">
+                    <span style={{ color: abnormalBoard.length > 0 ? 'var(--minus)' : 'var(--plus)' }}>
+                      {abnormalBoard.length > 0
+                        ? `今日异常 / 待补交聚焦（${abnormalBoard.length} 人）`
+                        : '🎉 全排 74 人今日全部达标！'}
+                    </span>
+                    <button
+                      onClick={() => setActiveTab('monitor')}
+                      className="text-[11px] underline"
+                      style={{ color: 'var(--gold-hi)' }}
+                    >
+                      去月度矩阵查看
+                    </button>
                   </div>
-                );
-              })}
-            </div>
+                  {abnormalBoard.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+                      {abnormalBoard.map(({ member, state }) => {
+                        const meta = ATTENDANCE_META[state];
+                        const sq = getSquadDef(member.squad_id);
+                        return (
+                          <button
+                            key={member.id}
+                            onClick={() => setActiveSquadScope(member.squad_id)}
+                            className="px-2 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1"
+                            style={{
+                              background: meta.bg,
+                              borderColor: meta.border,
+                              borderStyle: state === 'pending_24h' ? 'dashed' : 'solid',
+                              color: meta.color,
+                            }}
+                          >
+                            <span className="opacity-80">{sq?.number}班</span>
+                            <span>{member.name}</span>
+                            <span className="text-[10px]">·{meta.short}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              /* Compact 2-Column Class Matrix (10~11 members) */
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {squadBoard.map(({ member, today, state }) => {
+                  const isMe = member.id === currentMember?.id;
+                  const meta = ATTENDANCE_META[state];
+                  return (
+                    <div
+                      key={member.id}
+                      className="rounded-xl px-3 py-2.5 border flex items-center justify-between gap-2"
+                      style={{
+                        background: isMe ? 'var(--gold-bg)' : 'var(--bg-surface-3)',
+                        borderColor: isMe ? 'var(--gold)' : 'var(--border-subtle)',
+                      }}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <MemberAvatar member={member} size="sm" />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1 min-w-0">
+                            <span className="text-xs font-extrabold truncate">{member.name}</span>
+                            {member.standing_exempt && (
+                              <span
+                                className="text-[9px] font-black px-1 py-0.5 rounded shrink-0"
+                                style={{ background: ATTENDANCE_META.standing_done.bg, color: ATTENDANCE_META.standing_done.color }}
+                              >
+                                24h备案
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                            {member.role_label} · 专注 {today.focus_minutes}m
+                          </div>
+                        </div>
+                      </div>
+
+                      <span
+                        className="px-2 py-0.5 rounded-md text-[10px] font-black border whitespace-nowrap shrink-0"
+                        style={{
+                          background: meta.bg,
+                          borderColor: meta.border,
+                          borderStyle: state === 'pending_24h' ? 'dashed' : 'solid',
+                          color: meta.color,
+                        }}
+                      >
+                        {meta.label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Inline Open Blockers Quick Preview */}

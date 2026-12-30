@@ -1,14 +1,27 @@
-export type MemberRole = 'monitor' | 'deputy' | 'member';
+export type MemberRole = 'instructor' | 'monitor' | 'deputy' | 'member';
+
+export interface SquadDef {
+  id: string; // 's1'..'s7'
+  number: number; // 1..7
+  nickname: string; // 花名，如 '同行者联盟'
+  label: string; // 正式展示名：'同行者联盟（1班）'
+  shortLabel: string; // 紧凑名：'1班 · 同行者联盟'
+  color: string;
+}
 
 export interface SquadMember {
   id: string;
   name: string;
   role: MemberRole;
   role_label: string;
+  squad_id: string; // 'platoon' for instructor, 's1'..'s7' for classes
   pin: string;
   avatar_color: string;
   avatar_url?: string;
   sort_order: number;
+  /** 常态化 24h 延交备案（固定晚班/时差等长期无法参训人员） */
+  standing_exempt?: boolean;
+  exempt_note?: string;
 }
 
 export type ScheduleType =
@@ -53,6 +66,18 @@ export interface ScheduleDay {
   is_big_class: boolean;
 }
 
+export type ExemptMode = 'none' | 'standing' | 'temp';
+
+/**
+ * 5 态出勤状态：
+ * - ontime: 准点完成（绿）
+ * - standing_done: 固定延交（蓝，24h备案成员在窗口内补交）
+ * - temp_done: 临时延交（黄，临时报备并在24h内补交）
+ * - pending_24h: 待补交（虚线黄，处于24h补交窗口内）
+ * - absent: 缺勤（红，无备案未交或超24h逾期）
+ */
+export type AttendanceState = 'ontime' | 'standing_done' | 'temp_done' | 'pending_24h' | 'absent';
+
 export interface DailyCheckin {
   id: string; // `${member_id}_${date_key}`
   member_id: string;
@@ -64,6 +89,8 @@ export interface DailyCheckin {
   declaration_done: boolean;
   journal_note: string;
   focus_minutes: number;
+  exempt_mode?: ExemptMode;
+  exempt_reason?: string;
   updated_at: string;
 }
 
@@ -111,6 +138,36 @@ export interface SquadReflection {
   status: 'open' | 'resolved';
   likes: number;
   replies: ReflectionReply[];
+  created_at: string;
+  updated_at: string;
+}
+
+export type NoticeKind = 'announcement' | 'rule';
+
+export interface PlatoonNotice {
+  id: string;
+  kind: NoticeKind; // 'announcement' = 教官通知, 'rule' = 排规/交作业规则
+  title: string;
+  content: string;
+  pinned: boolean;
+  target_squad: string; // 'all' | 's1'..'s7'
+  ack_member_ids: string[];
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type ReviewGrade = 'excellent' | 'good' | 'improve';
+
+export interface HomeworkReview {
+  id: string; // `${member_id}_${date_key}`
+  member_id: string;
+  squad_id: string;
+  date_key: string;
+  grade: ReviewGrade;
+  comment: string;
+  points_awarded: number;
+  reviewer_name: string;
   created_at: string;
   updated_at: string;
 }
