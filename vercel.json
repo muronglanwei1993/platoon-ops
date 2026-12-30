@@ -1,0 +1,11 @@
+{
+  "framework": "vite",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/((?!assets/|manifest\\.json|sw\\.js|logo-d-alpha\\.png|icon-512\\.jpg).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

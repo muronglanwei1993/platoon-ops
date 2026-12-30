@@ -1,0 +1,29 @@
+{
+  "name": "special-forces-camp-workbench",
+  "private": false,
+  "version": "1.0.0",
+  "description": "开源训练营班级协同作战工作台（8套切换皮肤 · 一人一密KEY登录 · 全年作战月历 · 刻意练习番茄钟 · 宣言提词器 · 感想与卡点 · 班长督导中心）",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc && vite build",
+    "preview": "vite preview --host",
+    "gen:keys": "node scripts/generate-keys.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.1",
+    "lucide-react": "^0.469.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.20",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.2",
+    "vite": "^5.4.11"
+  }
+}

@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+
+# Production build
+dist/
+
+# Environment variables (NEVER commit your real Supabase URL/Key!)
+.env
+.env.*
+!.env.example
+
+# Hosting & IDE metadata
+.vercel/
+.DS_Store
+Thumbs.db
+*.log
+*.local

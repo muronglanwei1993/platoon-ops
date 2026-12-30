@@ -1,0 +1,442 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ==========================================================================
+   【特种兵作战工作台】8 套独立视觉风格皮肤系统 (A–H)
+   4 款暗色：obsidian / cyberops / sapphire / espresso
+   4 款亮色：editorial / bento / guofeng / swiss
+   ========================================================================== */
+
+/* 方案 A · 黑金指挥官 Obsidian Tactical (默认) */
+:root,
+[data-skin='obsidian'] {
+  --bg-canvas: #080a09;
+  --bg-radial-top: rgba(228, 190, 106, 0.095);
+  --bg-surface: #101412;
+  --bg-surface-2: #151b17;
+  --bg-surface-3: #0c100e;
+  --bg-glass: rgba(13, 17, 15, 0.88);
+  --border-subtle: rgba(228, 190, 106, 0.16);
+  --border-strong: rgba(228, 190, 106, 0.42);
+  --text-primary: #f5f2ea;
+  --text-secondary: #b5bfb8;
+  --text-muted: #7c877f;
+  --gold: #e4be6a;
+  --gold-hi: #f8e0a2;
+  --gold-bg: rgba(228, 190, 106, 0.13);
+  --plus: #3ecf8e;
+  --plus-bg: rgba(62, 207, 142, 0.14);
+  --minus: #f16e5a;
+  --minus-bg: rgba(241, 110, 90, 0.14);
+  --shadow-card: 0 12px 30px rgba(0, 0, 0, 0.42);
+  --btn-bg: linear-gradient(135deg, #f5da95 0%, #c79333 100%);
+  --btn-text: #090b0a;
+  --hero-bg: linear-gradient(135deg, rgba(228, 190, 106, 0.13) 0%, #101412 58%);
+  --hero-text: #f7f4ec;
+  --hero-sub: #b5bfb8;
+  --hero-border: rgba(228, 190, 106, 0.34);
+  --radius-card: 16px;
+  --border-w: 1px;
+  --font-heading: 'Microsoft YaHei UI', 'PingFang SC', -apple-system, sans-serif;
+}
+
+/* 方案 B · 极简白瓷书房 Daylight Editorial */
+[data-skin='editorial'] {
+  --bg-canvas: #f7f4ee;
+  --bg-radial-top: rgba(180, 123, 30, 0.09);
+  --bg-surface: #ffffff;
+  --bg-surface-2: #faf7f0;
+  --bg-surface-3: #f3eee3;
+  --bg-glass: rgba(255, 255, 255, 0.9);
+  --border-subtle: #e6e0d3;
+  --border-strong: #c99a42;
+  --text-primary: #191b18;
+  --text-secondary: #4e4a41;
+  --text-muted: #827c70;
+  --gold: #b47b1e;
+  --gold-hi: #8a5b0e;
+  --gold-bg: rgba(180, 123, 30, 0.11);
+  --plus: #1d6f42;
+  --plus-bg: rgba(29, 111, 66, 0.11);
+  --minus: #c43b25;
+  --minus-bg: rgba(196, 59, 37, 0.1);
+  --shadow-card: 0 6px 22px rgba(34, 29, 20, 0.055);
+  --btn-bg: linear-gradient(135deg, #1f221d 0%, #121411 100%);
+  --btn-text: #f7e6bf;
+  --hero-bg: linear-gradient(135deg, #ffffff 0%, #faf6ec 100%);
+  --hero-text: #191b18;
+  --hero-sub: #575248;
+  --hero-border: #dfd6c4;
+  --radius-card: 20px;
+  --border-w: 1px;
+  --font-heading: 'STSong', 'Songti SC', Georgia, 'Microsoft YaHei', serif;
+}
+
+/* 方案 C · 硬核军工仪表 Cyber-Ops HUD */
+[data-skin='cyberops'] {
+  --bg-canvas: #070a0d;
+  --bg-radial-top: rgba(46, 229, 157, 0.08);
+  --bg-surface: #0e141b;
+  --bg-surface-2: #121a23;
+  --bg-surface-3: #0a0f14;
+  --bg-glass: rgba(11, 15, 20, 0.92);
+  --border-subtle: #1e2934;
+  --border-strong: rgba(46, 229, 157, 0.48);
+  --text-primary: #eaf1f6;
+  --text-secondary: #9fb0bf;
+  --text-muted: #677a8c;
+  --gold: #2ee59d;
+  --gold-hi: #6ff7bf;
+  --gold-bg: rgba(46, 229, 157, 0.12);
+  --plus: #2ee59d;
+  --plus-bg: rgba(46, 229, 157, 0.13);
+  --minus: #ff5d5d;
+  --minus-bg: rgba(255, 93, 93, 0.14);
+  --shadow-card: 0 10px 28px rgba(0, 0, 0, 0.55);
+  --btn-bg: linear-gradient(135deg, #2ee59d 0%, #16b979 100%);
+  --btn-text: #04130c;
+  --hero-bg: linear-gradient(135deg, rgba(245, 166, 35, 0.11) 0%, #0e141b 55%);
+  --hero-text: #ffffff;
+  --hero-sub: #9fb0bf;
+  --hero-border: rgba(245, 166, 35, 0.42);
+  --radius-card: 8px;
+  --border-w: 1px;
+  --font-heading: 'Cascadia Mono', 'Consolas', 'Microsoft YaHei UI', sans-serif;
+}
+
+/* 方案 D · 新中式轻奢果舱 Warm Bento Studio */
+[data-skin='bento'] {
+  --bg-canvas: #f2f4f8;
+  --bg-radial-top: rgba(17, 42, 34, 0.06);
+  --bg-surface: #ffffff;
+  --bg-surface-2: #f8fafc;
+  --bg-surface-3: #f4f6f9;
+  --bg-glass: rgba(255, 255, 255, 0.9);
+  --border-subtle: #e5eaf0;
+  --border-strong: #1b4335;
+  --text-primary: #11181c;
+  --text-secondary: #4c5966;
+  --text-muted: #768494;
+  --gold: #153c2f;
+  --gold-hi: #0f2d23;
+  --gold-bg: rgba(17, 42, 34, 0.09);
+  --plus: #16a34a;
+  --plus-bg: rgba(22, 163, 74, 0.11);
+  --minus: #ea580c;
+  --minus-bg: rgba(234, 88, 12, 0.11);
+  --shadow-card: 0 8px 24px rgba(17, 28, 36, 0.055);
+  --btn-bg: linear-gradient(135deg, #f5da95 0%, #d4a03e 100%);
+  --btn-text: #0e241d;
+  --hero-bg: radial-gradient(circle at 86% 18%, rgba(229, 180, 74, 0.25) 0%, transparent 48%), linear-gradient(135deg, #0e241d 0%, #16382d 62%, #0e221b 100%);
+  --hero-text: #f9f6ee;
+  --hero-sub: rgba(247, 244, 236, 0.78);
+  --hero-border: rgba(229, 180, 74, 0.34);
+  --radius-card: 24px;
+  --border-w: 1px;
+  --font-heading: 'Microsoft YaHei UI', 'PingFang SC', -apple-system, sans-serif;
+}
+
+/* 方案 E · 东方朱砂宣纸 Guofeng Ink & Seal */
+[data-skin='guofeng'] {
+  --bg-canvas: #f5efe3;
+  --bg-radial-top: rgba(184, 59, 40, 0.075);
+  --bg-surface: #fcf9f2;
+  --bg-surface-2: #f6efe2;
+  --bg-surface-3: #f1e8d8;
+  --bg-glass: rgba(251, 247, 238, 0.92);
+  --border-subtle: #dfd3bc;
+  --border-strong: #b83b28;
+  --text-primary: #1e1c19;
+  --text-secondary: #534c40;
+  --text-muted: #847864;
+  --gold: #b83b28;
+  --gold-hi: #942a1a;
+  --gold-bg: rgba(184, 59, 40, 0.1);
+  --plus: #2c6e49;
+  --plus-bg: rgba(44, 110, 73, 0.11);
+  --minus: #b83b28;
+  --minus-bg: rgba(184, 59, 40, 0.11);
+  --shadow-card: 0 6px 20px rgba(46, 35, 18, 0.06);
+  --btn-bg: linear-gradient(135deg, #c94531 0%, #9f2d1c 100%);
+  --btn-text: #fdf7ec;
+  --hero-bg: linear-gradient(135deg, #211e1a 0%, #171512 100%);
+  --hero-text: #f7f1e5;
+  --hero-sub: #c6bba7;
+  --hero-border: rgba(216, 180, 100, 0.4);
+  --radius-card: 12px;
+  --border-w: 1px;
+  --font-heading: 'STSong', 'SimSun', 'Songti SC', Georgia, serif;
+}
+
+/* 方案 F · 深海极光领航 Midnight Sapphire */
+[data-skin='sapphire'] {
+  --bg-canvas: #060d1a;
+  --bg-radial-top: rgba(56, 189, 248, 0.15);
+  --bg-surface: #0d192e;
+  --bg-surface-2: #12223d;
+  --bg-surface-3: #091324;
+  --bg-glass: rgba(10, 21, 41, 0.88);
+  --border-subtle: rgba(125, 211, 252, 0.16);
+  --border-strong: rgba(56, 189, 248, 0.46);
+  --text-primary: #ecf4ff;
+  --text-secondary: #a4bddb;
+  --text-muted: #6e8cb2;
+  --gold: #38bdf8;
+  --gold-hi: #7dd3fc;
+  --gold-bg: rgba(56, 189, 248, 0.14);
+  --plus: #2dd4bf;
+  --plus-bg: rgba(45, 212, 191, 0.14);
+  --minus: #f87171;
+  --minus-bg: rgba(248, 113, 113, 0.15);
+  --shadow-card: 0 14px 36px rgba(0, 8, 24, 0.5);
+  --btn-bg: linear-gradient(135deg, #38bdf8 0%, #2dd4bf 100%);
+  --btn-text: #04101d;
+  --hero-bg: linear-gradient(135deg, rgba(56, 189, 248, 0.22) 0%, #0d1b33 60%);
+  --hero-text: #f0f8ff;
+  --hero-sub: #a8c3e4;
+  --hero-border: rgba(56, 189, 248, 0.42);
+  --radius-card: 18px;
+  --border-w: 1px;
+  --font-heading: 'Microsoft YaHei UI', 'PingFang SC', -apple-system, sans-serif;
+}
+
+/* 方案 G · 焦糖咖啡馆 Warm Espresso Lounge */
+[data-skin='espresso'] {
+  --bg-canvas: #140f0c;
+  --bg-radial-top: rgba(232, 155, 84, 0.13);
+  --bg-surface: #201914;
+  --bg-surface-2: #281f19;
+  --bg-surface-3: #19130f;
+  --bg-glass: rgba(26, 20, 16, 0.9);
+  --border-subtle: rgba(245, 235, 220, 0.1);
+  --border-strong: rgba(232, 155, 84, 0.46);
+  --text-primary: #f5ebdc;
+  --text-secondary: #c4b3a0;
+  --text-muted: #938270;
+  --gold: #e89b54;
+  --gold-hi: #f6c48f;
+  --gold-bg: rgba(232, 155, 84, 0.15);
+  --plus: #86d39a;
+  --plus-bg: rgba(134, 211, 154, 0.14);
+  --minus: #ef7b63;
+  --minus-bg: rgba(239, 123, 99, 0.15);
+  --shadow-card: 0 14px 32px rgba(0, 0, 0, 0.42);
+  --btn-bg: linear-gradient(135deg, #f0b475 0%, #c97632 100%);
+  --btn-text: #17120e;
+  --hero-bg: linear-gradient(135deg, #2d2016 0%, #1e1712 65%);
+  --hero-text: #faf2e6;
+  --hero-sub: #c6b5a2;
+  --hero-border: rgba(232, 155, 84, 0.36);
+  --radius-card: 22px;
+  --border-w: 1px;
+  --font-heading: 'Microsoft YaHei UI', 'PingFang SC', -apple-system, sans-serif;
+}
+
+/* 方案 H · 瑞士极简主义 Swiss Bauhaus */
+[data-skin='swiss'] {
+  --bg-canvas: #f2f2f2;
+  --bg-radial-top: transparent;
+  --bg-surface: #ffffff;
+  --bg-surface-2: #fafafa;
+  --bg-surface-3: #f5f5f5;
+  --bg-glass: rgba(255, 255, 255, 0.96);
+  --border-subtle: #d4d4d4;
+  --border-strong: #111111;
+  --text-primary: #111111;
+  --text-secondary: #3f3f3f;
+  --text-muted: #6e6e6e;
+  --gold: #e1251b;
+  --gold-hi: #b81a12;
+  --gold-bg: rgba(225, 37, 27, 0.09);
+  --plus: #15803d;
+  --plus-bg: rgba(21, 128, 61, 0.1);
+  --minus: #e1251b;
+  --minus-bg: rgba(225, 37, 27, 0.1);
+  --shadow-card: 4px 4px 0 rgba(17, 17, 17, 0.1);
+  --btn-bg: #e1251b;
+  --btn-text: #ffffff;
+  --hero-bg: #111111;
+  --hero-text: #ffffff;
+  --hero-sub: #c7c7c7;
+  --hero-border: #111111;
+  --radius-card: 6px;
+  --border-w: 1.5px;
+  --font-heading: 'Microsoft YaHei UI', 'Helvetica Neue', Arial, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+body {
+  background-image: radial-gradient(ellipse 80% 34% at 50% 0%, var(--bg-radial-top) 0%, transparent 72%);
+  background-attachment: fixed;
+}
+
+[data-skin='cyberops'] body {
+  background-image:
+    linear-gradient(to right, rgba(46, 229, 157, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(46, 229, 157, 0.03) 1px, transparent 1px),
+    radial-gradient(ellipse 80% 34% at 50% 0%, var(--bg-radial-top) 0%, transparent 72%);
+  background-size: 36px 36px, 36px 36px, auto;
+}
+
+.font-skin-heading {
+  font-family: var(--font-heading);
+}
+
+.card-luxury {
+  background: var(--bg-surface);
+  border: var(--border-w) solid var(--border-subtle);
+  border-radius: var(--radius-card) !important;
+  box-shadow: var(--shadow-card);
+  transition: background-color 0.25s ease, border-color 0.25s ease, border-radius 0.25s ease, box-shadow 0.25s ease;
+}
+
+[data-skin='swiss'] .card-luxury {
+  border-color: #111111;
+}
+
+[data-skin='guofeng'] .card-luxury {
+  box-shadow: inset 0 0 0 3px var(--bg-surface), inset 0 0 0 4px rgba(182, 138, 53, 0.18), var(--shadow-card);
+}
+
+.card-hero-anchor {
+  background: var(--hero-bg);
+  color: var(--hero-text);
+  border: var(--border-w) solid var(--hero-border);
+  border-radius: var(--radius-card) !important;
+  box-shadow: var(--shadow-card);
+}
+
+.card-inset {
+  background: var(--bg-surface-3);
+  border: 1px solid var(--border-subtle);
+}
+
+.btn-skin-primary {
+  background: var(--btn-bg);
+  color: var(--btn-text);
+}
+
+.gold-gradient-text {
+  background: linear-gradient(135deg, var(--gold-hi) 0%, var(--gold) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.hex-num {
+  clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
+}
+
+/* Custom slim scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-subtle);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-strong);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* ==========================================================================
+   登录后欢迎载入仪式动画 (WelcomeSplash)
+   ========================================================================== */
+@keyframes welcomeSpinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes welcomePopIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.76);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes welcomeFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes welcomePulseGlow {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.82;
+    transform: scale(1.06);
+  }
+}
+
+.welcome-spin-slow {
+  animation: welcomeSpinSlow 18s linear infinite;
+}
+
+.welcome-pop {
+  animation: welcomePopIn 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.welcome-fade-up {
+  opacity: 0;
+  animation: welcomeFadeUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.welcome-pulse-glow {
+  animation: welcomePulseGlow 2.4s ease-in-out infinite;
+}
+
+.welcome-grid {
+  background-image:
+    linear-gradient(to right, rgba(216, 174, 82, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(216, 174, 82, 0.06) 1px, transparent 1px);
+  background-size: 44px 44px;
+}

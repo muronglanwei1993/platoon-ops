@@ -1,0 +1,38 @@
+{
+  "id": "/",
+  "name": "特种兵作战工作台",
+  "short_name": "作战台",
+  "description": "开源训练营班级协同作战工作台：全年作战月历、刻意练习番茄钟、宣言背诵提词、SOP打卡、感想卡点与全班云端同步",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#090B0A",
+  "theme_color": "#090B0A",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
