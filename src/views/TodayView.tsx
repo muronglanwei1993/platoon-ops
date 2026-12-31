@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -83,34 +83,90 @@ export const TodayView: React.FC<{ onOpenRules?: () => void }> = ({ onOpenRules 
     return homeworkReviews.find((r) => r.member_id === currentMember.id) || null;
   }, [currentMember, isInstructor, homeworkReviews, selectedDate]);
 
-  // Inline Mini-Pomodoro right on TodayView
+  // Inline Mini-Pomodoro right on TodayView (wall-clock timestamp accurate in background/minimized)
+  const LS_MINI_POMO_KEY = `${SQUAD_INFO.storagePrefix}_mini_pomo_v1`;
   const [miniMins, setMiniMins] = useState<number>(25);
   const [miniLeft, setMiniLeft] = useState<number>(25 * 60);
   const [miniRunning, setMiniRunning] = useState<boolean>(false);
   const [miniToast, setMiniToast] = useState<string>('');
+  const miniEndAtRef = useRef<number | null>(null);
+  const miniDoneRef = useRef<boolean>(false);
 
   useEffect(() => {
-    if (!miniRunning) return;
-    const timer = window.setInterval(() => {
-      setMiniLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(timer);
+    try {
+      const raw = localStorage.getItem(LS_MINI_POMO_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as { endAt: number; mins: number };
+      if (!saved.endAt) return;
+      const rem = Math.max(0, Math.ceil((saved.endAt - Date.now()) / 1000));
+      setMiniMins(saved.mins || 25);
+      miniEndAtRef.current = saved.endAt;
+      setMiniLeft(rem);
+      setMiniRunning(true);
+    } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!miniRunning) {
+      miniEndAtRef.current = null;
+      try {
+        localStorage.removeItem(LS_MINI_POMO_KEY);
+      } catch {}
+      return;
+    }
+
+    miniDoneRef.current = false;
+    if (!miniEndAtRef.current) {
+      miniEndAtRef.current = Date.now() + miniLeft * 1000;
+    }
+    try {
+      localStorage.setItem(
+        LS_MINI_POMO_KEY,
+        JSON.stringify({ endAt: miniEndAtRef.current, mins: miniMins })
+      );
+    } catch {}
+
+    const syncMini = () => {
+      if (!miniEndAtRef.current) return;
+      const rem = Math.max(0, Math.ceil((miniEndAtRef.current - Date.now()) / 1000));
+      if (rem <= 0) {
+        if (!miniDoneRef.current) {
+          miniDoneRef.current = true;
+          miniEndAtRef.current = null;
+          try {
+            localStorage.removeItem(LS_MINI_POMO_KEY);
+          } catch {}
           setMiniRunning(false);
+          setMiniLeft(miniMins * 60);
           const taskTitle = dayPlan ? `${dayPlan.title}：${dayPlan.topic}` : '今日刻意练习';
           const mode = miniMins === 45 ? 'deep' : miniMins === 3 ? 'speech' : 'pomodoro';
           logFocusSession(mode, taskTitle, miniMins, selectedDate).catch(() => {});
           setMiniToast(`完成 ${miniMins} 分钟专注，已自动记入今日云端榜单！`);
           window.setTimeout(() => setMiniToast(''), 4000);
-          return miniMins * 60;
         }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(timer);
+      } else {
+        setMiniLeft(rem);
+      }
+    };
+
+    syncMini();
+    const timer = window.setInterval(syncMini, 500);
+    const onResume = () => {
+      if (document.visibilityState === 'visible') syncMini();
+    };
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('focus', syncMini);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('focus', syncMini);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [miniRunning, miniMins, selectedDate]);
 
   const selectMiniPreset = (mins: number) => {
+    miniEndAtRef.current = null;
     setMiniRunning(false);
     setMiniMins(mins);
     setMiniLeft(mins * 60);

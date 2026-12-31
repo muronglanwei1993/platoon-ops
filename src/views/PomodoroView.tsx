@@ -47,6 +47,8 @@ export const PomodoroView: React.FC = () => {
     checkins,
   } = useCamp();
 
+  const LS_POMO_KEY = `${SQUAD_INFO.storagePrefix}_pomo_running_v1`;
+
   const [mode, setMode] = useState<FocusMode>('pomodoro');
   const [phase, setPhase] = useState<'focus' | 'break'>('focus');
   const [customMin, setCustomMin] = useState<number>(15);
@@ -55,6 +57,30 @@ export const PomodoroView: React.FC = () => {
   const [ambient, setAmbient] = useState<AmbientKind>('off');
   const [volume, setVolume] = useState<number>(0.25);
   const [justFinishedMsg, setJustFinishedMsg] = useState<string>('');
+  const endAtRef = useRef<number | null>(null);
+
+  // Restore running timer if user switched tabs or mobile browser reloaded background tab
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(LS_POMO_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as {
+        endAt: number;
+        mode: FocusMode;
+        phase: 'focus' | 'break';
+        customMin: number;
+      };
+      if (!saved.endAt) return;
+      const rem = Math.max(0, Math.ceil((saved.endAt - Date.now()) / 1000));
+      setMode(saved.mode || 'pomodoro');
+      setPhase(saved.phase || 'focus');
+      if (saved.customMin) setCustomMin(saved.customMin);
+      endAtRef.current = saved.endAt;
+      setSecondsLeft(rem);
+      setRunning(true);
+    } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const totalSeconds = useMemo(() => {
     if (phase === 'break') return PRESETS[mode].breakMin * 60;
@@ -91,40 +117,76 @@ export const PomodoroView: React.FC = () => {
 
   const completedRef = useRef(false);
 
+  // Wall-clock timestamp countdown: accurate even when minimized, backgrounded, or phone screen locked
   useEffect(() => {
-    if (!running) return;
+    if (!running) {
+      endAtRef.current = null;
+      try {
+        localStorage.removeItem(LS_POMO_KEY);
+      } catch {}
+      return;
+    }
+
     completedRef.current = false;
-    const id = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(id);
-          if (!completedRef.current) {
-            completedRef.current = true;
-            setRunning(false);
-            soundEngine.stopAmbient();
-            soundEngine.playCompletionChime();
-            if (phase === 'focus') {
-              const mins = Math.max(1, Math.round(totalSeconds / 60));
-              logFocusSession(mode, pomodoroTaskTitle || '特种兵刻意练习', mins, selectedDate);
-              setJustFinishedMsg(`恭喜完成 ${mins} 分钟「${pomodoroTaskTitle || '刻意练习'}」！已自动计入今日专注与出勤。`);
-              if ('Notification' in window && Notification.permission === 'granted') {
-                new Notification(`${SQUAD_INFO.className} · 专注完成！`, {
-                  body: `已完成 ${mins} 分钟「${pomodoroTaskTitle}」，休息一下准备下一轮！`,
-                });
-              }
-            } else {
-              setJustFinishedMsg('休息结束，随时开启下一轮刻意练习！');
+    if (!endAtRef.current) {
+      endAtRef.current = Date.now() + secondsLeft * 1000;
+    }
+    try {
+      localStorage.setItem(
+        LS_POMO_KEY,
+        JSON.stringify({ endAt: endAtRef.current, mode, phase, customMin })
+      );
+    } catch {}
+
+    const syncClock = () => {
+      if (!endAtRef.current) return;
+      const rem = Math.max(0, Math.ceil((endAtRef.current - Date.now()) / 1000));
+      if (rem <= 0) {
+        if (!completedRef.current) {
+          completedRef.current = true;
+          endAtRef.current = null;
+          try {
+            localStorage.removeItem(LS_POMO_KEY);
+          } catch {}
+          setSecondsLeft(0);
+          setRunning(false);
+          soundEngine.stopAmbient();
+          soundEngine.playCompletionChime();
+          if (phase === 'focus') {
+            const mins = Math.max(1, Math.round(totalSeconds / 60));
+            logFocusSession(mode, pomodoroTaskTitle || '特种兵刻意练习', mins, selectedDate);
+            setJustFinishedMsg(`恭喜完成 ${mins} 分钟「${pomodoroTaskTitle || '刻意练习'}」！已自动计入今日专注与出勤。`);
+            if ('Notification' in window && Notification.permission === 'granted') {
+              new Notification(`${SQUAD_INFO.className} · 专注完成！`, {
+                body: `已完成 ${mins} 分钟「${pomodoroTaskTitle}」，休息一下准备下一轮！`,
+              });
             }
+          } else {
+            setJustFinishedMsg('休息结束，随时开启下一轮刻意练习！');
           }
-          return 0;
         }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [running, phase, mode, totalSeconds, pomodoroTaskTitle, logFocusSession, selectedDate]);
+      } else {
+        setSecondsLeft(rem);
+      }
+    };
+
+    syncClock();
+    const id = window.setInterval(syncClock, 500);
+    const onResume = () => {
+      if (document.visibilityState === 'visible') syncClock();
+    };
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('focus', syncClock);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('focus', syncClock);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running, phase, mode, customMin, totalSeconds, pomodoroTaskTitle, logFocusSession, selectedDate]);
 
   const switchMode = (nextMode: FocusMode) => {
+    endAtRef.current = null;
     setRunning(false);
     setPhase('focus');
     setMode(nextMode);
@@ -136,14 +198,19 @@ export const PomodoroView: React.FC = () => {
     if (!running && 'Notification' in window && Notification.permission === 'default') {
       Notification.requestPermission().catch(() => {});
     }
-    if (secondsLeft === 0) {
-      setSecondsLeft(totalSeconds);
+    if (!running) {
+      const baseSec = secondsLeft === 0 ? totalSeconds : secondsLeft;
+      if (secondsLeft === 0) setSecondsLeft(totalSeconds);
+      endAtRef.current = Date.now() + baseSec * 1000;
+    } else {
+      endAtRef.current = null;
     }
     setJustFinishedMsg('');
     setRunning((r) => !r);
   };
 
   const handleReset = () => {
+    endAtRef.current = null;
     setRunning(false);
     setJustFinishedMsg('');
     setSecondsLeft(totalSeconds);
