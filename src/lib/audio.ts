@@ -4,10 +4,10 @@ export type AmbientKind = 'off' | 'rain' | 'fireplace' | 'forest' | 'tick';
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
-  private noiseNode: AudioNode | null = null;
+  private noiseNode: AudioBufferSourceNode | null = null;
   private gainNode: GainNode | null = null;
-  private tickTimer: number | null = null;
   private currentKind: AmbientKind = 'off';
+  private currentVolume = 0.25;
 
   private ensureCtx(): AudioContext {
     if (!this.ctx) {
@@ -21,13 +21,9 @@ class SoundEngine {
   }
 
   public stopAmbient() {
-    if (this.tickTimer !== null) {
-      window.clearInterval(this.tickTimer);
-      this.tickTimer = null;
-    }
     if (this.noiseNode) {
       try {
-        (this.noiseNode as AudioBufferSourceNode).stop?.();
+        this.noiseNode.stop();
         this.noiseNode.disconnect();
       } catch {}
       this.noiseNode = null;
@@ -41,9 +37,29 @@ class SoundEngine {
     this.currentKind = 'off';
   }
 
+  private createTickBuffer(ctx: AudioContext): AudioBuffer {
+    const sampleRate = ctx.sampleRate;
+    const buffer = ctx.createBuffer(1, sampleRate, sampleRate);
+    const data = buffer.getChannelData(0);
+    const tickSamples = Math.min(sampleRate, Math.floor(sampleRate * 0.05));
+    let phase = 0;
+
+    for (let i = 0; i < tickSamples; i++) {
+      const t = i / sampleRate;
+      const freq = t <= 0.03 ? 1650 * Math.pow(520 / 1650, t / 0.03) : 520;
+      phase = (phase + freq / sampleRate) % 1;
+      const tri = 4 * Math.abs(phase - 0.5) - 1;
+      const attack = t < 0.001 ? t / 0.001 : 1;
+      const decay = t <= 0.045 ? Math.pow(0.0001, t / 0.045) : 0;
+      data[i] = tri * attack * decay * 0.45;
+    }
+    return buffer;
+  }
+
   public setAmbient(kind: AmbientKind, volume = 0.25) {
+    this.currentVolume = volume;
     if (kind === this.currentKind && kind !== 'off') {
-      if (this.gainNode) this.gainNode.gain.value = volume;
+      this.setVolume(volume);
       return;
     }
     this.stopAmbient();
@@ -52,8 +68,19 @@ class SoundEngine {
     const ctx = this.ensureCtx();
 
     if (kind === 'tick') {
-      this.playTick(volume * 0.45);
-      this.tickTimer = window.setInterval(() => this.playTick(volume * 0.45), 1000);
+      const src = ctx.createBufferSource();
+      src.buffer = this.createTickBuffer(ctx);
+      src.loop = true;
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(volume, ctx.currentTime);
+
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      src.start();
+
+      this.noiseNode = src;
+      this.gainNode = gain;
       return;
     }
 
@@ -110,27 +137,12 @@ class SoundEngine {
   }
 
   public setVolume(volume: number) {
-    if (this.gainNode) {
+    this.currentVolume = volume;
+    if (this.gainNode && this.ctx) {
+      this.gainNode.gain.setTargetAtTime(volume, this.ctx.currentTime, 0.015);
+    } else if (this.gainNode) {
       this.gainNode.gain.value = volume;
     }
-  }
-
-  private playTick(vol: number) {
-    try {
-      const ctx = this.ensureCtx();
-      const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(1650, now);
-      osc.frequency.exponentialRampToValueAtTime(520, now + 0.03);
-      g.gain.setValueAtTime(vol, now);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
-      osc.connect(g);
-      g.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.05);
-    } catch {}
   }
 
   // Luxury champagne bell chord when Pomodoro / Speech completes

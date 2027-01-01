@@ -110,7 +110,7 @@ export const PomodoroView: React.FC = () => {
   useEffect(() => {
     if (running && ambient !== 'off') {
       soundEngine.setAmbient(ambient, volume);
-    } else if (!running) {
+    } else {
       soundEngine.stopAmbient();
     }
   }, [running, ambient, volume]);
