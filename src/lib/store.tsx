@@ -160,6 +160,8 @@ interface CampContextValue {
   getCheckin: (memberId: string, dateKey: string) => DailyCheckin;
   upsertCheckin: (memberId: string, dateKey: string, patch: Partial<DailyCheckin>) => Promise<void>;
   logFocusSession: (mode: FocusMode, taskTitle: string, minutes: number, dateKey?: string) => Promise<void>;
+  updateFocusSession: (id: string, patch: { minutes?: number; task_title?: string }) => Promise<void>;
+  deleteFocusSession: (id: string) => Promise<void>;
   addTacticalEvent: (evt: Omit<TacticalEvent, 'id' | 'created_at'>) => Promise<void>;
   deleteTacticalEvent: (id: string) => Promise<void>;
   upsertScheduleDay: (day: ScheduleDay) => Promise<void>;
@@ -379,9 +381,63 @@ export const CampProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const scopedMemberIdSet = useMemo(() => new Set(scopedMembers.map((m) => m.id)), [scopedMembers]);
 
+  const reconciledCheckins = useMemo(() => {
+    const totalsByKey = new Map<string, { member_id: string; date_key: string; minutes: number }>();
+    for (const f of focusSessions) {
+      const key = `${f.member_id}_${f.date_key}`;
+      const prev = totalsByKey.get(key);
+      if (prev) {
+        prev.minutes += Number(f.minutes || 0);
+      } else {
+        totalsByKey.set(key, {
+          member_id: f.member_id,
+          date_key: f.date_key,
+          minutes: Number(f.minutes || 0),
+        });
+      }
+    }
+
+    const seen = new Set<string>();
+    const merged = checkins.map((c) => {
+      const key = `${c.member_id}_${c.date_key}`;
+      seen.add(key);
+      const sess = totalsByKey.get(key);
+      if (sess) {
+        return {
+          ...c,
+          focus_minutes: sess.minutes,
+          attended: c.attended || sess.minutes > 0,
+        };
+      }
+      return c;
+    });
+
+    totalsByKey.forEach((sess, key) => {
+      if (!seen.has(key) && sess.minutes > 0) {
+        merged.push({
+          id: key,
+          member_id: sess.member_id,
+          date_key: sess.date_key,
+          attended: true,
+          input_done: false,
+          homework_done: false,
+          feedback_done: false,
+          declaration_done: false,
+          journal_note: '',
+          focus_minutes: sess.minutes,
+          exempt_mode: 'none',
+          exempt_reason: '',
+          updated_at: new Date().toISOString(),
+        });
+      }
+    });
+
+    return merged;
+  }, [checkins, focusSessions]);
+
   const scopedCheckins = useMemo(
-    () => (activeSquadScope === 'all' ? checkins : checkins.filter((c) => scopedMemberIdSet.has(c.member_id))),
-    [activeSquadScope, checkins, scopedMemberIdSet]
+    () => (activeSquadScope === 'all' ? reconciledCheckins : reconciledCheckins.filter((c) => scopedMemberIdSet.has(c.member_id))),
+    [activeSquadScope, reconciledCheckins, scopedMemberIdSet]
   );
 
   const scopedFocusSessions = useMemo(
@@ -827,7 +883,7 @@ export const CampProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const getCheckin = useCallback(
     (memberId: string, dateKey: string): DailyCheckin => {
-      const found = checkins.find((c) => c.member_id === memberId && c.date_key === dateKey);
+      const found = reconciledCheckins.find((c) => c.member_id === memberId && c.date_key === dateKey);
       if (found) return found;
       return {
         id: `${memberId}_${dateKey}`,
@@ -845,13 +901,13 @@ export const CampProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updated_at: new Date().toISOString(),
       };
     },
-    [checkins]
+    [reconciledCheckins]
   );
 
   const upsertCheckin = useCallback(
     async (memberId: string, dateKey: string, patch: Partial<DailyCheckin>) => {
       const id = `${memberId}_${dateKey}`;
-      const existing = checkins.find((c) => c.id === id);
+      const existing = reconciledCheckins.find((c) => c.id === id || (c.member_id === memberId && c.date_key === dateKey));
       const next: DailyCheckin = {
         id,
         member_id: memberId,
@@ -870,7 +926,7 @@ export const CampProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
 
       setCheckins((prev) => {
-        const idx = prev.findIndex((c) => c.id === id);
+        const idx = prev.findIndex((c) => c.id === id || (c.member_id === memberId && c.date_key === dateKey));
         if (idx >= 0) {
           const copy = [...prev];
           copy[idx] = next;
@@ -880,44 +936,123 @@ export const CampProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
 
       if (clientRef.current && cloudStatus === 'connected') {
-        await clientRef.current.from('daily_checkins').upsert(next, { onConflict: 'id' });
+        const { error } = await clientRef.current.from('daily_checkins').upsert(next, { onConflict: 'id' });
+        if (error) {
+          const { exempt_mode: _em, exempt_reason: _er, ...legacyRow } = next;
+          await clientRef.current.from('daily_checkins').upsert(legacyRow, { onConflict: 'id' });
+        }
       }
     },
-    [checkins, cloudStatus]
+    [reconciledCheckins, cloudStatus]
   );
 
   const logFocusSession = useCallback(
     async (mode: FocusMode, taskTitle: string, minutes: number, dateKey?: string) => {
       if (!currentMember) return;
+      const safeMins = Math.max(1, Math.min(300, Math.round(minutes)));
       const dk = dateKey || selectedDate;
+      const hasRandomUUID = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function';
+      const localId = hasRandomUUID ? crypto.randomUUID() : `fs_${Date.now()}`;
       const session: FocusSession = {
-        id: crypto.randomUUID ? crypto.randomUUID() : `fs_${Date.now()}`,
+        id: localId,
         member_id: currentMember.id,
         date_key: dk,
         mode,
         task_title: taskTitle,
-        minutes,
+        minutes: safeMins,
         completed_at: new Date().toISOString(),
       };
+      const existingMins = focusSessions
+        .filter((f) => f.member_id === currentMember.id && f.date_key === dk)
+        .reduce((acc, f) => acc + Number(f.minutes || 0), 0);
+      const nextTotal = existingMins + safeMins;
+
       setFocusSessions((prev) => [session, ...prev]);
 
-      const cur = getCheckin(currentMember.id, dk);
       await upsertCheckin(currentMember.id, dk, {
-        focus_minutes: (cur.focus_minutes || 0) + minutes,
+        focus_minutes: nextTotal,
         attended: true,
       });
 
       if (clientRef.current && cloudStatus === 'connected') {
-        await clientRef.current.from('focus_sessions').insert({
+        const payload: Record<string, unknown> = {
           member_id: session.member_id,
           date_key: session.date_key,
           mode: session.mode,
           task_title: session.task_title,
           minutes: session.minutes,
-        });
+        };
+        if (hasRandomUUID) payload.id = session.id;
+        const { data } = await clientRef.current
+          .from('focus_sessions')
+          .insert(payload)
+          .select()
+          .single();
+        if (data && data.id && data.id !== session.id) {
+          setFocusSessions((prev) =>
+            prev.map((f) => (f.id === session.id ? { ...f, id: String(data.id) } : f))
+          );
+        }
       }
     },
-    [currentMember, selectedDate, getCheckin, upsertCheckin, cloudStatus]
+    [currentMember, selectedDate, focusSessions, upsertCheckin, cloudStatus]
+  );
+
+  const updateFocusSession = useCallback(
+    async (id: string, patch: { minutes?: number; task_title?: string }) => {
+      const target = focusSessions.find((f) => f.id === id);
+      if (!target) return;
+      const nextMinutes =
+        patch.minutes !== undefined
+          ? Math.max(1, Math.min(300, Math.round(patch.minutes)))
+          : target.minutes;
+      const nextTitle =
+        patch.task_title !== undefined ? patch.task_title.trim() || target.task_title : target.task_title;
+
+      const updatedList = focusSessions.map((f) =>
+        f.id === id ? { ...f, minutes: nextMinutes, task_title: nextTitle } : f
+      );
+      setFocusSessions(updatedList);
+
+      const nextTotal = updatedList
+        .filter((f) => f.member_id === target.member_id && f.date_key === target.date_key)
+        .reduce((acc, f) => acc + Number(f.minutes || 0), 0);
+
+      if (clientRef.current && cloudStatus === 'connected') {
+        await clientRef.current
+          .from('focus_sessions')
+          .update({ minutes: nextMinutes, task_title: nextTitle })
+          .eq('id', id);
+      }
+
+      await upsertCheckin(target.member_id, target.date_key, {
+        focus_minutes: nextTotal,
+      });
+    },
+    [focusSessions, upsertCheckin, cloudStatus]
+  );
+
+  const deleteFocusSession = useCallback(
+    async (id: string) => {
+      const target = focusSessions.find((f) => f.id === id);
+      if (!target) return;
+
+      const remaining = focusSessions.filter((f) => f.id !== id);
+      setFocusSessions(remaining);
+
+      const nextTotal = remaining
+        .filter((f) => f.member_id === target.member_id && f.date_key === target.date_key)
+        .reduce((acc, f) => acc + Number(f.minutes || 0), 0);
+
+      if (clientRef.current && cloudStatus === 'connected') {
+        await clientRef.current.from('focus_sessions').delete().eq('id', id);
+      }
+
+      await upsertCheckin(target.member_id, target.date_key, {
+        focus_minutes: nextTotal,
+      });
+    },
+    [focusSessions, upsertCheckin, cloudStatus]
   );
 
   const addTacticalEvent = useCallback(
@@ -1360,7 +1495,7 @@ export const CampProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setActiveSquadScope,
         monthlyPlans,
         scheduleDays,
-        allCheckins: checkins,
+        allCheckins: reconciledCheckins,
         checkins: scopedCheckins,
         focusSessions: scopedFocusSessions,
         tacticalEvents: scopedTacticalEvents,
@@ -1371,6 +1506,8 @@ export const CampProvider: React.FC<{ children: React.ReactNode }> = ({ children
         getCheckin,
         upsertCheckin,
         logFocusSession,
+        updateFocusSession,
+        deleteFocusSession,
         addTacticalEvent,
         deleteTacticalEvent,
         upsertScheduleDay,
